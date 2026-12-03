@@ -28,7 +28,10 @@ notification badges.
 
 - A jailbroken device on iOS 6 with MobileSubstrate
 - TLSFix, so iOS 6 can reach today's HTTPS (installed automatically from the Cydia source)
-- Ultimate Guitar Tabs 2.1.0 (`com.ultimateguitar.tabs100`) installed
+- Ultimate Guitar Tabs 2.1.0 (`com.ultimateguitar.tabs100`). It is no longer
+  on the App Store; get it with [Veteris](https://repo.victorlobe.me), which
+  downloads old app versions with your Apple ID (a paid app needs to be in your
+  purchases). Version 1.7.9 also works for search and tabs, without the extras.
 
 Tested on an iPhone 4S and an iPad 2, both on iOS 6.1.3.
 
