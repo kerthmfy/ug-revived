@@ -35,7 +35,7 @@
 // The logo and thank-you note sit in the first section's header.
 - (UIView *)headerView {
     CGFloat W = self.view.bounds.size.width;
-    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, W, 260)];
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, W, 240)];
     header.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     header.backgroundColor = [UIColor clearColor];
 
@@ -53,9 +53,8 @@
     version.text = @"Version " UG_VERSION;
     [header addSubview:version];
 
-    UILabel *thanks = [self labelWithFrame:CGRectMake(20, 204, W - 40, 50) font:[UIFont systemFontOfSize:15]];
-    thanks.numberOfLines = 0;
-    thanks.text = @"Thank you for using UG Revived! There is nothing to set up: open Ultimate Guitar Tabs and play.";
+    UILabel *thanks = [self labelWithFrame:CGRectMake(20, 208, W - 40, 22) font:[UIFont systemFontOfSize:15]];
+    thanks.text = @"Thank you for using UG Revived!";
     [header addSubview:thanks];
     return header;
 }
@@ -77,7 +76,7 @@
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
-    return section == 0 ? 260 : [super tableView:tableView heightForHeaderInSection:section];
+    return section == 0 ? 240 : [super tableView:tableView heightForHeaderInSection:section];
 }
 
 @end
