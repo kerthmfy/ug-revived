@@ -1,14 +1,12 @@
 <p align="center"><img src="assets/icon.png" width="128" alt="UG Revived icon"></p>
 
-# UG Revived
+# UG... Revived!
 
 Brings the Ultimate Guitar Tabs 2.1.0 app back to life on iOS 6.
 
-The app's servers were shut down years ago, so search, tabs, Top 100 and
-news stopped working. UG Revived is a MobileSubstrate tweak that answers the
+UG Revived is a MobileSubstrate tweak that answers the
 app's old requests on the device itself, using Ultimate Guitar's public web
-pages as the source. Nothing is hosted anywhere: tabs are fetched live, the
-same way a browser would load them.
+pages as the source. 
 
 Not affiliated with Ultimate Guitar.
 
@@ -61,5 +59,6 @@ builds contain none of it. How the app talks to its old servers, and how each
 route is answered now, is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 ---
+## AI Disclosure
 
-Revived with ♥ by [kerthmfy](https://github.com/kerthmfy)
+Roughly 70-80% of this project were AI assisted with my own supervision and carefully reviewing each of its output. If you're against AI-made tweaks/apps then this is not for you. These were just personal projects of mine that i'd love to share with y'all :)
