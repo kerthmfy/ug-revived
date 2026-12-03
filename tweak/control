@@ -1,11 +1,14 @@
-Package: com.kerth.ugrevival
+Package: dev.kerthmfy.ugrevived
 Name: UG Revived
-Version: 1.0.0
+Version: 1.0.1
 Architecture: iphoneos-arm
-Description: Brings the Ultimate Guitar Tabs 2.1.0 app back to life on iOS 6. Not affiliated with Ultimate Guitar.
+Description: Brings the Ultimate Guitar Tabs 2.1.0 app back to life on iOS 6 (iPad and iPhone): search with live suggestions, tabs and chords with diagrams and transpose, Top 100, tab packs, news and the guitar tools, fetched live from Ultimate Guitar's public pages. Needs the Ultimate Guitar Tabs 2.1.0 app. Not affiliated with Ultimate Guitar.
 Maintainer: kerthmfy
 Author: kerthmfy
 Section: Tweaks
-Depends: mobilesubstrate
-Icon: file:///Library/UGRevival/icon.png
+Depends: mobilesubstrate, com.skyglow.tlsfix
+Icon: https://kerthmfy.github.io/repo/assets/icons/ug-revived.png
 Homepage: https://github.com/kerthmfy/ug-revived
+Depiction: https://kerthmfy.github.io/repo/p/ug-revived/
+Tag: purpose::extension
+Replaces: com.kerth.ugrevival (<< 1.0.2)

@@ -27,7 +27,7 @@ notification badges.
 ## Requirements
 
 - A jailbroken device on iOS 6 with MobileSubstrate
-- TLSFix (or any tweak that adds modern TLS), so iOS 6 can reach today's HTTPS
+- TLSFix, so iOS 6 can reach today's HTTPS (installed automatically from the Cydia source)
 - Ultimate Guitar Tabs 2.1.0 (`com.ultimateguitar.tabs100`) installed
 
 Tested on an iPhone 4S and an iPad 2, both on iOS 6.1.3.
@@ -40,9 +40,12 @@ the iPhone-sized window as usual.
 
 ## Install
 
-Download the `.deb` from [Releases](https://github.com/kerthmfy/ug-revived/releases)
-and install it with Cydia, iFile or `dpkg -i`. Then reopen the app; no respring
-is needed.
+1. In Cydia, add the source `https://kerthmfy.github.io/repo/`.
+2. Install **UG Revived**. Cydia installs TLSFix along with it.
+3. Reopen Ultimate Guitar. No respring is needed.
+
+The `.deb` is also on [Releases](https://github.com/kerthmfy/ug-revived/releases)
+for installing with iFile or `dpkg -i`.
 
 ## Build
 
