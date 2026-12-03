@@ -22,6 +22,10 @@ UGRevivalSB_CFLAGS = -fobjc-arc -marm
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 
+# Settings > UG Revived (thank-you page).
+SUBPROJECTS += prefs
+include $(THEOS_MAKE_PATH)/aggregate.mk
+
 # Theos can leave the dylib unsigned; iOS 6 traps an unsigned injected dylib.
 after-all::
 	for d in UGRevival UGRevivalSB; do \
