@@ -1613,6 +1613,43 @@ static void UGRevealFavSearch(UITableViewController *list) {
 }
 %end
 
+// The first-launch tour (TabsAppTour) is laid out for a 480 pt tall view, but
+// its view is 460 pt (under the status bar): its bottom bar with Skip, the
+// page dots and Next is cut off by 20 pt on iPhone. Pin that bar to the real
+// bottom and move the pages up with it (their text runs to the bottom edge,
+// the title has room above). On iPad the tour sits in the scaled
+// 320x480 container (UGScaleSmallScreen) and only needs to rotate.
+static void UGFitTour(UIViewController *tour) {
+    if (UGIsPad() || !tour.isViewLoaded) return;
+    UIView *root = tour.view;
+    UIScrollView *pages = MSHookIvar<UIScrollView *>(tour, "scrollView");
+    UIView *bar = MSHookIvar<UIButton *>(tour, "leftButton").superview;
+    if (!pages || !bar || bar == root || bar.superview != root) return;
+    CGFloat H = root.bounds.size.height;
+    CGRect b = bar.frame;
+    if (CGRectGetMaxY(b) <= H) return;
+    b.origin.y = H - b.size.height;
+    bar.frame = b;
+    CGRect p = pages.frame;
+    p.origin.y = b.origin.y - p.size.height;
+    pages.frame = p;
+}
+
+%hook TabsAppTour
+- (void)viewWillAppear:(BOOL)animated {
+    %orig;
+    UGFitTour((UIViewController *)self);
+}
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    UGFitTour((UIViewController *)self);
+}
+- (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o {
+    if (UGIsPad()) return YES;
+    return %orig;
+}
+%end
+
 %hook ExtrasView
 - (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o {
     if (UGIsPad()) return YES;
