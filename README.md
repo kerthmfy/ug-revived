@@ -34,9 +34,10 @@ Tested on an iPhone 4S and an iPad 2, both on iOS 6.1.3.
 
 ### iPad
 
-2.1.0 is an iPhone app. To get the iPad layout, set `UIDeviceFamily` to
-`[1, 2]` in the app's `Info.plist` and reinstall it. Without that it runs in
-the iPhone-sized window as usual.
+2.1.0 is an iPhone app, but on an iPad UG Revived opens it full screen in its
+iPad layout. Nothing in the app needs editing: a small part of the tweak tells
+SpringBoard not to run it in the iPhone-sized window. Restart SpringBoard once
+after installing (Cydia offers it).
 
 ## Install
 

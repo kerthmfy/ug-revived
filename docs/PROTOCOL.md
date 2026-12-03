@@ -301,9 +301,13 @@ Unlocked: Guitar Tools / Tools pack / GTools (`purchaseFlag`, `getToolsPackFlag`
 
 ## iPad layout (2026-12-03)
 
-The app is iPhone-only (`UIDeviceFamily = [1]`). It runs natively on iPad after
-reinstalling the same 2.1.0 IPA with `UIDeviceFamily = [1, 2]`, which keeps the
-app's data. The tweak then fixes the 2012 code's 320x480 assumptions (all of it
+The app is iPhone-only (`UIDeviceFamily` 1). On iPad hardware it still runs in
+iPad mode: `UGRevivalSB` (loaded into SpringBoard only) returns NO from
+`-[SBApplication isClassic]` for `com.ultimateguitar.tabs100`, and in the app
+`-[UIApplication _isClassic]` returns NO and `-[UIDevice userInterfaceIdiom]`
+returns iPad. Both check the hardware (`hw.machine`), so iPhones, where
+"classic" is the 3.5-inch letterbox, are unaffected. No Info.plist edit or
+reinstall is needed. The tweak then fixes the 2012 code's 320x480 assumptions (all of it
 gated to iPad where it would differ on iPhone):
 
 | problem | cause | fix |

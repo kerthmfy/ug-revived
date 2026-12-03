@@ -1,0 +1,8 @@
+#!/bin/sh
+# UGRevivalSB runs inside SpringBoard, so it takes effect after a respring.
+# Ask Cydia to offer "Restart SpringBoard" when it finishes.
+if [ -n "$CYDIA" ]; then
+  set -- $CYDIA
+  eval "echo finish:restart >&$1"
+fi
+exit 0

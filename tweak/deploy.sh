@@ -28,6 +28,11 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 NAME="UGRevival"
 BID="com.ultimateguitar.tabs100"
 DYLIB="$DIR/.theos/obj/debug/$NAME.dylib"
+# SpringBoard part (iPad mode for the iPhone-only app). It loads only into
+# SpringBoard, so a new build takes effect after the next respring, which this
+# script never does on its own.
+SB_NAME="UGRevivalSB"
+SB_DYLIB="$DIR/.theos/obj/debug/$SB_NAME.dylib"
 DEST="/Library/MobileSubstrate/DynamicLibraries"
 FIXTURES_SRC="$DIR/layout/Library/UGRevival/fixtures"
 FIXTURES_DEST="/Library/UGRevival/fixtures"
@@ -55,7 +60,7 @@ kill_app() { rsh 'killall -9 Tabs 2>/dev/null; true'; }
 if [ "$MODE" = "remove" ]; then
   STAMP="$(date +%Y%m%d-%H%M%S)"
   rsh "mkdir -p /tmp/ugrevival-removed-$STAMP;
-       for f in '$DEST/$NAME.dylib' '$DEST/$NAME.plist'; do
+       for f in '$DEST/$NAME.dylib' '$DEST/$NAME.plist' '$DEST/UGRevivalSB.dylib' '$DEST/UGRevivalSB.plist'; do
          [ -e \"\$f\" ] && mv \"\$f\" /tmp/ugrevival-removed-$STAMP/ && echo \"moved \$f\";
        done; true"
   kill_app
@@ -90,6 +95,15 @@ echo "== install (filter plist first) =="
 rcp "$DIR/$NAME.plist" "${USER_}@${IP}:$DEST/$NAME.plist" || { echo "plist copy failed" >&2; exit 3; }
 rcp "$DYLIB" "${USER_}@${IP}:$DEST/$NAME.dylib" || { echo "dylib copy failed, rolling back" >&2; restore_backup; exit 3; }
 rsh "chown root:wheel '$DEST/$NAME.dylib' '$DEST/$NAME.plist'; chmod 755 '$DEST/$NAME.dylib'; chmod 644 '$DEST/$NAME.plist'"
+
+if [ -f "$SB_DYLIB" ]; then
+  otool -l "$SB_DYLIB" | grep -q LC_CODE_SIGNATURE || ldid -S "$SB_DYLIB"
+  rcp "$DIR/$SB_NAME.plist" "${USER_}@${IP}:$DEST/$SB_NAME.plist" &&
+  rcp "$SB_DYLIB" "${USER_}@${IP}:$DEST/$SB_NAME.dylib" &&
+  rsh "chown root:wheel '$DEST/$SB_NAME.dylib' '$DEST/$SB_NAME.plist'; chmod 755 '$DEST/$SB_NAME.dylib'; chmod 644 '$DEST/$SB_NAME.plist'; grep -q com.apple.springboard '$DEST/$SB_NAME.plist'" ||
+    { echo "SpringBoard part failed to install; removing it" >&2; rsh "rm -f '$DEST/$SB_NAME.dylib' '$DEST/$SB_NAME.plist'"; }
+  echo "SpringBoard part installed: respring once for it to take effect"
+fi
 
 if pair_ok; then
   echo "verified: dylib + filter plist present"

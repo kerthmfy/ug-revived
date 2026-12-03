@@ -4,7 +4,7 @@ ARCHS = armv7
 THEOS ?= $(HOME)/theos
 include $(THEOS)/makefiles/common.mk
 
-TWEAK_NAME = UGRevival
+TWEAK_NAME = UGRevival UGRevivalSB
 UGRevival_FILES = Tweak.xm
 UGRevival_FRAMEWORKS = Foundation UIKit CoreGraphics ImageIO QuartzCore
 # -marm is required. A Thumb-2 build puts even pointers in __mod_init_func,
@@ -15,9 +15,16 @@ ifeq ($(UGDEBUG),1)
 UGRevival_CFLAGS += -DUG_DEBUG=1
 endif
 
+# SpringBoard part: lets the iPhone-only app launch in iPad mode on iPads.
+UGRevivalSB_FILES = SpringBoard.xm
+UGRevivalSB_FRAMEWORKS = Foundation UIKit
+UGRevivalSB_CFLAGS = -fobjc-arc -marm
+
 include $(THEOS_MAKE_PATH)/tweak.mk
 
 # Theos can leave the dylib unsigned; iOS 6 traps an unsigned injected dylib.
 after-all::
-	ldid -S $(THEOS_OBJ_DIR)/UGRevival.dylib
-	otool -l $(THEOS_OBJ_DIR)/UGRevival.dylib | grep -q LC_CODE_SIGNATURE
+	for d in UGRevival UGRevivalSB; do \
+		ldid -S $(THEOS_OBJ_DIR)/$$d.dylib && \
+		otool -l $(THEOS_OBJ_DIR)/$$d.dylib | grep -q LC_CODE_SIGNATURE || exit 1; \
+	done

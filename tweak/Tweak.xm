@@ -17,6 +17,7 @@
 //
 // Log: <app container>/Documents/ug-probe.jsonl
 
+#include <sys/sysctl.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
@@ -44,6 +45,37 @@ static NSString *UGDocPath(NSString *name) {
 static BOOL UGIsPad(void) {
     return [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad;
 }
+
+// The app is iPhone-only (UIDeviceFamily 1). On iPad hardware it runs in iPad
+// mode anyway: UGRevivalSB keeps SpringBoard from launching it "classic", and
+// here UIKit is told the same, so the idiom is iPad and UG Revived's iPad
+// layout applies. No Info.plist edit or reinstall is needed. Read from the
+// hardware, since userInterfaceIdiom itself is hooked below.
+static BOOL UGIsPadHardware(void) {
+    static BOOL pad;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        char machine[64] = {0};
+        size_t len = sizeof(machine) - 1;
+        if (sysctlbyname("hw.machine", machine, &len, NULL, 0) == 0)
+            pad = strncmp(machine, "iPad", 4) == 0;
+    });
+    return pad;
+}
+
+%hook UIApplication
+- (BOOL)_isClassic {
+    if (UGIsPadHardware()) return NO;
+    return %orig;
+}
+%end
+
+%hook UIDevice
+- (UIUserInterfaceIdiom)userInterfaceIdiom {
+    if (UGIsPadHardware()) return UIUserInterfaceIdiomPad;
+    return %orig;
+}
+%end
 
 // ------------------------------------------------------------------ logging
 
