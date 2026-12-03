@@ -1,0 +1,65 @@
+<p align="center"><img src="assets/icon.png" width="128" alt="UG Revived icon"></p>
+
+# UG Revived
+
+Brings the Ultimate Guitar Tabs 2.1.0 app back to life on iOS 6.
+
+The app's servers were shut down years ago, so search, tabs, Top 100 and
+news stopped working. UG Revived is a MobileSubstrate tweak that answers the
+app's old requests on the device itself, using Ultimate Guitar's public web
+pages as the source. Nothing is hosted anywhere: tabs are fetched live, the
+same way a browser would load them.
+
+Not affiliated with Ultimate Guitar.
+
+## What works
+
+- Search with live suggestions, artist pages, advanced search
+- Tabs and chords, with chord diagrams and transpose
+- Top 100, Random, Tab packs, What's new
+- Favorites, kept on the device
+- Tools: metronome, chromatic and guitar tuners, chords library
+- Tools pack, Guitar Tools and Tab Pro unlocked (these one-time purchases are
+  no longer sold). Tab Pro opens, but Pro tabs themselves are not fetched.
+- iPad: a native layout in portrait and landscape
+
+Removed: the rating bar, "Now playing", the big search button and the
+notification badges.
+
+## Requirements
+
+- A jailbroken device on iOS 6 with MobileSubstrate
+- TLSFix (or any tweak that adds modern TLS), so iOS 6 can reach today's HTTPS
+- Ultimate Guitar Tabs 2.1.0 (`com.ultimateguitar.tabs100`) installed
+
+Tested on an iPhone 4S and an iPad 2, both on iOS 6.1.3.
+
+### iPad
+
+2.1.0 is an iPhone app. To get the iPad layout, set `UIDeviceFamily` to
+`[1, 2]` in the app's `Info.plist` and reinstall it. Without that it runs in
+the iPhone-sized window as usual.
+
+## Install
+
+Download the `.deb` from [Releases](https://github.com/kerthmfy/ug-revived/releases)
+and install it with Cydia, iFile or `dpkg -i`. Then reopen the app; no respring
+is needed.
+
+## Build
+
+Theos with the iOS 6.1 SDK. Theos does not accept paths with spaces.
+
+```sh
+cd tweak
+make package FINALPACKAGE=1        # release .deb in tweak/packages/
+./deploy.sh <device-ip>            # or install a build over SSH
+```
+
+`make UGDEBUG=1` adds a test harness driven by `tweak/ugtest.sh`; release
+builds contain none of it. How the app talks to its old servers, and how each
+route is answered now, is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+---
+
+Revived with ♥ by [kerthmfy](https://github.com/kerthmfy)

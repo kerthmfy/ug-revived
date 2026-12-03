@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Placeholder fixture: made-up artist and songs, no real tab content. -->
+<results page="1" total="2" bands_found="0">
+  <result id="1001" name="Probe Song" artist="Probe Artist" type="chords" type_2="" version="1"
+          url="http://app.ultimate-guitar.com/iphone/tab.php?id=1001&amp;app_version=2.1.0"
+          rating="4.5" votes="12" tuning="E A D G B E" date="2012-01-01 00:00:00"/>
+  <result id="1002" name="Probe Song" artist="Probe Artist" type="tabs" type_2="" version="2"
+          url="http://app.ultimate-guitar.com/iphone/tab.php?id=1002&amp;app_version=2.1.0"
+          rating="3.0" votes="4" tuning="E A D G B E" date="2012-01-01 00:00:00"/>
+</results>

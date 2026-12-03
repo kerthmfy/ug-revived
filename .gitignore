@@ -1,0 +1,23 @@
+# App binaries and dumps: never commit
+*.ipa
+*.app/
+Payload/
+*.armv7
+objc.txt
+classes.txt
+disasm.txt
+ann.txt
+
+# Captured traffic may contain copyrighted tab/lyric content: never commit
+captures/
+*.jsonl
+
+# Theos
+.theos/
+packages/
+obj/
+.DS_Store
+ug-probe.jsonl
+
+# Test harness screenshots: can contain tab text
+tweak/shots/
