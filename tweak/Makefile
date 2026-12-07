@@ -5,7 +5,15 @@ THEOS ?= $(HOME)/theos
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = UGRevival UGRevivalSB
-UGRevival_FILES = Tweak.xm
+UGRevival_FILES = Tweak.xm \
+    src/UGCacheManager.xm \
+    src/UGNetworkManager.xm \
+    src/UGResponseBuilder.xm \
+    src/UGChordManager.xm \
+    src/UGTabHandler.xm \
+    src/UGSearchHandler.xm \
+    src/UGCompatibility.xm \
+    src/UGIPadLayout.xm
 UGRevival_FRAMEWORKS = Foundation UIKit CoreGraphics ImageIO QuartzCore
 # -marm is required. A Thumb-2 build puts even pointers in __mod_init_func,
 # which iOS 6 dyld calls as ARM, and the app dies with SIGILL before main().

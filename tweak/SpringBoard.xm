@@ -3,7 +3,8 @@
 // Ultimate Guitar Tabs 2.1.0 declares itself iPhone-only (UIDeviceFamily 1),
 // so on an iPad SpringBoard launches it "classic": a 320x480 window scaled up.
 // UG Revived has a native iPad layout, so on iPad hardware SpringBoard is told
-// the app is not classic. The app side (Tweak.xm) then reports the iPad idiom.
+// the app is not classic. The app side (src/UGCompatibility.xm) then reports
+// the iPad idiom.
 // Nothing else in SpringBoard is touched, and on iPhones (where "classic"
 // means the 3.5-inch letterbox on a 4-inch screen) nothing changes.
 

@@ -280,7 +280,7 @@ armv7). Re-read them from `otool -l` for any other build.
 
 ## Bridge status (2026-12-02, confirmed on iPad 2)
 
-The tweak (`tweak/Tweak.xm`) answers these from UG's public pages (js-store JSON):
+The tweak (`tweak/src/`) answers these from UG's public pages (js-store JSON):
 
 | app route | source | notes |
 |---|---|---|
