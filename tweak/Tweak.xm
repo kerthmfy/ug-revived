@@ -266,9 +266,13 @@ static NSData *UGFetch(NSString *urlString, NSInteger *statusOut) {
     NSHTTPURLResponse *resp = nil;
     NSError *err = nil;
     NSDate *start = [NSDate date];
+    NSData *body = nil;
     [UGHTTPLock() lock];
-    NSData *body = [NSURLConnection sendSynchronousRequest:req returningResponse:(NSURLResponse **)&resp error:&err];
-    [UGHTTPLock() unlock];
+    @try {
+        body = [NSURLConnection sendSynchronousRequest:req returningResponse:(NSURLResponse **)&resp error:&err];
+    } @finally {
+        [UGHTTPLock() unlock];
+    }
     NSInteger status = [resp isKindOfClass:[NSHTTPURLResponse class]] ? resp.statusCode : 0;
     if (statusOut) *statusOut = status;
 
@@ -276,6 +280,18 @@ static NSData *UGFetch(NSString *urlString, NSInteger *statusOut) {
              @"bytes": @(body.length), @"ms": @((int)(-[start timeIntervalSinceNow] * 1000)),
              @"error": err ? [NSString stringWithFormat:@"%@ %ld", err.domain, (long)err.code] : [NSNull null] });
     return status == 200 ? body : nil;
+}
+
+// Walks dotted keys through decoded JSON. A step that is not a dictionary ends
+// the walk with nil: unlike valueForKeyPath:, an unexpected shape cannot throw
+// (the background warming queues have nothing to catch it).
+static id UGJSONPath(id root, NSString *path) {
+    id v = root;
+    for (NSString *key in [path componentsSeparatedByString:@"."]) {
+        if (![v isKindOfClass:[NSDictionary class]]) return nil;
+        v = ((NSDictionary *)v)[key];
+    }
+    return v;
 }
 
 // Returns store.page.data from a UG page, or nil.
@@ -293,8 +309,10 @@ static NSDictionary *UGPageData(NSData *html) {
     if (close.location == NSNotFound) return nil;
 
     NSString *json = UGDecodeEntities([page substringWithRange:NSMakeRange(start, close.location - start)]);
-    id root = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
-    id data = [[[root valueForKey:@"store"] valueForKey:@"page"] valueForKey:@"data"];
+    NSData *jsonData = [json dataUsingEncoding:NSUTF8StringEncoding];
+    if (!jsonData) return nil;
+    id root = [NSJSONSerialization JSONObjectWithData:jsonData options:0 error:NULL];
+    id data = UGJSONPath(root, @"store.page.data");
     return [data isKindOfClass:[NSDictionary class]] ? data : nil;
 }
 
@@ -302,23 +320,40 @@ static NSDictionary *UGPageData(NSData *html) {
 
 // UG tab pages are only reachable by their full URL (/tab/<artist>/<slug>-<id>);
 // /tab/<id> is a 404. The app only knows the id, so every listing we serve
-// records id -> URL here. Touched on UGFetchQueue only.
+// records id -> URL here. UGFetchQueue and UGWarmQueue both use the map, so
+// every access holds UGURLLock().
+static NSObject *UGURLLock(void) {
+    static NSObject *lock;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ lock = [NSObject new]; });
+    return lock;
+}
+
+// Call with UGURLLock() held.
 static NSMutableDictionary *UGURLMap(void) {
     static NSMutableDictionary *map;
-    if (!map) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
         map = [NSMutableDictionary dictionaryWithContentsOfFile:UGDocPath(@"ug-revival-urls.plist")] ?: [NSMutableDictionary dictionary];
-    }
+    });
     return map;
 }
 
+static NSString *UGURLForKey(NSString *key) {
+    @synchronized (UGURLLock()) { return UGURLMap()[key]; }
+}
+
 static void UGRememberURLs(NSArray *items) {
-    NSMutableDictionary *map = UGURLMap();
-    NSUInteger before = map.count;
-    for (NSDictionary *t in items) {
-        NSString *tid = UGStr(t[@"id"]), *url = UGStr(t[@"tab_url"]);
-        if (tid.length && [url hasPrefix:@"https://"]) map[tid] = url;
+    @synchronized (UGURLLock()) {
+        NSMutableDictionary *map = UGURLMap();
+        NSUInteger before = map.count;
+        for (NSDictionary *t in items) {
+            if (![t isKindOfClass:[NSDictionary class]]) continue;
+            NSString *tid = UGStr(t[@"id"]), *url = UGStr(t[@"tab_url"]);
+            if (tid.length && [url hasPrefix:@"https://"]) map[tid] = url;
+        }
+        if (map.count != before) [map writeToFile:UGDocPath(@"ug-revival-urls.plist") atomically:YES];
     }
-    if (map.count != before) [map writeToFile:UGDocPath(@"ug-revival-urls.plist") atomically:YES];
 }
 
 // ------------------------------------------------------------------ type mapping
@@ -399,7 +434,7 @@ static NSString *UGBandID(NSString *artistPath) {
 
 // An artist's tabs, from their UG artist page. The app pages from 1.
 static NSString *UGRouteBand(NSString *bandID, NSInteger page, NSInteger *status) {
-    NSString *path = UGURLMap()[[@"band:" stringByAppendingString:bandID]];
+    NSString *path = UGURLForKey([@"band:" stringByAppendingString:bandID]);
     if (!path) { *status = 200; return UGEmptyResults(); }
     NSString *url = [NSString stringWithFormat:@"https://www.ultimate-guitar.com%@%@", path,
                      page > 1 ? [NSString stringWithFormat:@"?page=%ld", (long)page] : @""];
@@ -412,7 +447,7 @@ static NSString *UGRouteBand(NSString *bandID, NSInteger page, NSInteger *status
         if ([d[k] isKindOfClass:[NSArray class]]) [tabs addObjectsFromArray:d[k]];
     }
     UGRememberURLs(tabs);
-    id pages = [d valueForKeyPath:@"pagination.pages"];
+    id pages = UGJSONPath(d, @"pagination.pages");
     NSInteger total = [pages isKindOfClass:[NSArray class]] ? (NSInteger)[pages count] : 1;
 
     NSMutableString *xml = [NSMutableString stringWithFormat:
@@ -459,7 +494,7 @@ static NSString *UGRouteSearch(NSDictionary *q, NSInteger *status) {
     NSArray *results = [d[@"results"] isKindOfClass:[NSArray class]] ? d[@"results"] : @[];
     UGRememberURLs(results);
 
-    NSInteger pages = [[d valueForKeyPath:@"pagination.total"] integerValue];
+    NSInteger pages = [UGJSONPath(d, @"pagination.total") integerValue];
     NSMutableString *xml = [NSMutableString stringWithFormat:
         @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<results page=\"%ld\" total=\"%ld\" bands_found=\"0\">\n",
         (long)page, (long)MAX(pages, 0)];
@@ -479,15 +514,17 @@ static NSString *UGRouteSearch(NSDictionary *q, NSInteger *status) {
     }
     NSUInteger bands = 0;
     if (page == 1) {
-        NSMutableDictionary *map = UGURLMap();
-        for (NSArray *a in artists) {
-            NSString *bid = UGBandID(a[1]);
-            map[[@"band:" stringByAppendingString:bid]] = a[1];
-            [xml appendFormat:@"  <band name=\"%@\" url=\"%@\" tabs_count=\"0\" id=\"%@\"/>\n",
-                UGXMLAttr(a[0]), UGXMLAttr([@"https://www.ultimate-guitar.com" stringByAppendingString:a[1]]), bid];
-            if (++bands == 5) break;
+        @synchronized (UGURLLock()) {
+            NSMutableDictionary *map = UGURLMap();
+            for (NSArray *a in artists) {
+                NSString *bid = UGBandID(a[1]);
+                map[[@"band:" stringByAppendingString:bid]] = a[1];
+                [xml appendFormat:@"  <band name=\"%@\" url=\"%@\" tabs_count=\"0\" id=\"%@\"/>\n",
+                    UGXMLAttr(a[0]), UGXMLAttr([@"https://www.ultimate-guitar.com" stringByAppendingString:a[1]]), bid];
+                if (++bands == 5) break;
+            }
+            if (bands) [map writeToFile:UGDocPath(@"ug-revival-urls.plist") atomically:YES];
         }
-        if (bands) [map writeToFile:UGDocPath(@"ug-revival-urls.plist") atomically:YES];
     }
 
     NSUInteger kept = UGAppendResultRows(xml, results);
@@ -563,16 +600,16 @@ static NSArray *UGChordVariations(NSDictionary *applicature) {
         for (NSDictionary *v in vars) {
             if (![v isKindOfClass:[NSDictionary class]]) continue;
             NSArray *frets = v[@"frets"], *fingers = v[@"fingers"];
-            if (![frets isKindOfClass:[NSArray class]] || frets.count != 6) continue;
+            if (![frets isKindOfClass:[NSArray class]] || frets.count != 6 || [frets containsObject:[NSNull null]]) continue;
             NSMutableArray *txt = [NSMutableArray array], *app = [NSMutableArray array];
             for (NSInteger i = 5; i >= 0; i--) {
                 NSInteger f = [frets[i] integerValue];
                 [txt addObject:f < 0 ? @"x" : [@(f) stringValue]];
-                NSInteger g = [fingers isKindOfClass:[NSArray class]] && i < (NSInteger)fingers.count ? [fingers[i] integerValue] : 0;
+                NSInteger g = [fingers isKindOfClass:[NSArray class]] && i < (NSInteger)fingers.count ? [UGStr(fingers[i]) integerValue] : 0;
                 [app addObject:[@(MAX(g, 0)) stringValue]];
             }
             [out addObject:@[ name, [txt componentsJoinedByString:@" "], [app componentsJoinedByString:@" "],
-                              [@(MAX(1, [v[@"fret"] integerValue])) stringValue] ]];
+                              [@(MAX(1, [UGStr(v[@"fret"]) integerValue])) stringValue] ]];
             if (++n == 4) break;
         }
     }
@@ -608,10 +645,17 @@ static NSString *UGChordsXML(NSDictionary *applicature) {
 // it answers). It is answered locally and at once: each requested chord is
 // matched to one of the open tab's own chords transposed by k semitones, and
 // that shape is moved up k frets (open strings become fretted).
-static NSArray *gTabChords;   // last tab's @[name, txt, app, fret] variations
+static NSObject *UGChordLock(void) {
+    static NSObject *lock;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ lock = [NSObject new]; });
+    return lock;
+}
+
+static NSArray *gTabChords;   // last tab's @[name, txt, app, fret] variations, guarded by UGChordLock()
 
 static void UGRememberTabChords(NSArray *vars) {
-    @synchronized ([NSNull null]) { gTabChords = vars; }
+    @synchronized (UGChordLock()) { gTabChords = vars; }
 }
 
 static NSInteger UGPitch(NSString *note) {
@@ -661,7 +705,7 @@ static NSArray *UGShiftShape(NSArray *v, NSInteger k) {
 
 static NSString *UGRouteApplicatures(NSDictionary *q) {
     NSArray *tabChords;
-    @synchronized ([NSNull null]) { tabChords = gTabChords; }
+    @synchronized (UGChordLock()) { tabChords = gTabChords; }
     NSSet *skip = [NSSet setWithObjects:@"tuning", @"iphone", @"app_version", @"app_platform", @"app_name", @"device_id", nil];
     NSMutableArray *out = [NSMutableArray array];
     NSUInteger matched = 0, wanted = 0;
@@ -689,7 +733,7 @@ static NSString *UGRouteApplicatures(NSDictionary *q) {
 
 // A UG tab page by tab id (the URL must have been seen in an earlier listing).
 static NSDictionary *UGFetchTabPage(NSString *tid, NSInteger *status) {
-    NSString *url = tid.length ? UGURLMap()[tid] : nil;
+    NSString *url = tid.length ? UGURLForKey(tid) : nil;
     if (!url) { if (status) *status = 404; return nil; }
     return UGPageData(UGFetch(url, status));
 }
@@ -706,7 +750,7 @@ static NSString *UGRouteTab(NSDictionary *q, NSInteger *status) {
         return nil;
     }
     NSDictionary *tab = d[@"tab"];
-    NSString *content = [d valueForKeyPath:@"tab_view.wiki_tab.content"];
+    NSString *content = UGJSONPath(d, @"tab_view.wiki_tab.content");
     if (![tab isKindOfClass:[NSDictionary class]] || ![content isKindOfClass:[NSString class]] || !content.length) {
         UGLog(@{ @"kind": @"route", @"route": @"tab", @"error": d ? @"no content" : @"no page data", @"status": @(st) });
         *status = 503;
@@ -714,9 +758,9 @@ static NSString *UGRouteTab(NSDictionary *q, NSInteger *status) {
     }
 
     NSString *type = UGAppType(UGStr(tab[@"type"])) ?: @"tabs";
-    NSString *tuning = [d valueForKeyPath:@"tab_view.meta.tuning.value"];
+    NSString *tuning = UGJSONPath(d, @"tab_view.meta.tuning.value");
     // Tabs without chords (plain tablature) carry applicature: null.
-    id applicature = [d valueForKeyPath:@"tab_view.applicature"];
+    id applicature = UGJSONPath(d, @"tab_view.applicature");
     if (![applicature isKindOfClass:[NSDictionary class]]) applicature = nil;
     NSString *chords = UGChordsXML(applicature);
     UGRememberTabChords(UGChordVariations(applicature));
@@ -764,10 +808,11 @@ static NSString *UGBuildTop(void) {
                     @"https://www.ultimate-guitar.com/explore?order=hitstotal_desc&page=%ld", (long)page];
                 if ([c[1] length]) [url appendFormat:@"&type[]=%@", UGURLEncode(c[1])];
                 NSDictionary *d = UGPageData(UGFetch(url, NULL));
-                NSArray *tabs = [d valueForKeyPath:@"data.tabs"];
+                NSArray *tabs = UGJSONPath(d, @"data.tabs");
                 if (![tabs isKindOfClass:[NSArray class]] || !tabs.count) break;
                 UGRememberURLs(tabs);
                 for (NSDictionary *t in tabs) {
+                    if (![t isKindOfClass:[NSDictionary class]]) continue;
                     if (UGAppType(UGStr(t[@"type"])) && UGStr(t[@"id"]).length) [rows addObject:t];
                     if (rows.count == 100) break;
                 }
@@ -799,6 +844,7 @@ static NSString *UGRouteTop(NSInteger *status) {
     NSString *path = UGDocPath(@"ug-revival-top.xml");
     NSDate *mtime = [[[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL] fileModificationDate];
     NSString *cached = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
+    if (!cached.length) cached = nil;   // an empty file is not a cache: rebuild
     if (cached && mtime && -[mtime timeIntervalSinceNow] < kTopTTL) { *status = 200; return cached; }
 
     NSString *fresh = UGBuildTop();
@@ -836,20 +882,49 @@ static NSString *UGPackCacheDir(void) {
     return dir;
 }
 
-// Pack entries: @{id, name, artist, group}. Call with UGHTTPLock-safe fetching.
-static NSArray *UGPackEntries(BOOL allowBuild) {
-    NSString *path = UGDocPath(@"ug-revival-packs.plist");
+// Pack entries: @{id, name, artist, group}. A rebuild runs under UGPackLock(),
+// so concurrent callers wait for it and then read its result instead of
+// fetching the explore charts twice.
+static NSArray *UGBuildPackEntries(NSString *path);
+static NSObject *UGPackLock(void) {
+    static NSObject *lock;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ lock = [NSObject new]; });
+    return lock;
+}
+static BOOL gWarmRunning;    // guarded by UGPackLock()
+static BOOL gWarmRequested;  // guarded by UGPackLock()
+
+// The pack list from disk, or nil when missing, empty or older than the TTL.
+static NSArray *UGPackCachedEntries(NSString *path) {
     NSDate *mtime = [[[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL] fileModificationDate];
     NSArray *cached = [NSArray arrayWithContentsOfFile:path];
-    if (cached.count && mtime && -[mtime timeIntervalSinceNow] < kPacksTTL) return cached;
-    if (!allowBuild) return cached;
+    return (cached.count && mtime && -[mtime timeIntervalSinceNow] < kPacksTTL) ? cached : nil;
+}
 
+static NSArray *UGPackEntries(BOOL allowBuild) {
+    NSString *path = UGDocPath(@"ug-revival-packs.plist");
+    NSArray *fresh = UGPackCachedEntries(path);
+    if (fresh) return fresh;
+    if (!allowBuild) return [NSArray arrayWithContentsOfFile:path];
+
+    @synchronized (UGPackLock()) {
+        // Another caller may have rebuilt the list while this one waited.
+        fresh = UGPackCachedEntries(path);
+        if (fresh) return fresh;
+        NSArray *built = UGBuildPackEntries(path);
+        return built.count ? built : [NSArray arrayWithContentsOfFile:path];
+    }
+}
+
+// Call only under UGPackLock().
+static NSArray *UGBuildPackEntries(NSString *path) {
     NSMutableArray *entries = [NSMutableArray array];
     NSMutableSet *seen = [NSMutableSet set];
     for (NSArray *def in UGPackDefinitions()) {
         NSString *url = [NSString stringWithFormat:
             @"https://www.ultimate-guitar.com/explore?order=hitstotal_desc&type[]=Chords%@", def[1]];
-        NSArray *tabs = [UGPageData(UGFetch(url, NULL)) valueForKeyPath:@"data.tabs"];
+        NSArray *tabs = UGJSONPath(UGPageData(UGFetch(url, NULL)), @"data.tabs");
         if (![tabs isKindOfClass:[NSArray class]]) continue;
         UGRememberURLs(tabs);
         NSUInteger n = 0;
@@ -864,7 +939,7 @@ static NSArray *UGPackEntries(BOOL allowBuild) {
     }
     if (entries.count) [entries writeToFile:path atomically:YES];
     UGLog(@{ @"kind": @"route", @"route": @"packs-build", @"tabs": @(entries.count) });
-    return entries.count ? entries : cached;
+    return entries;
 }
 
 static NSString *UGPackListXML(NSArray *entries) {
@@ -886,12 +961,12 @@ static NSString *UGPackListXML(NSArray *entries) {
 static NSString *UGPackItemXML(NSDictionary *entry) {
     NSString *cache = [UGPackCacheDir() stringByAppendingPathComponent:[entry[@"id"] stringByAppendingString:@".xml"]];
     NSString *cached = [NSString stringWithContentsOfFile:cache encoding:NSUTF8StringEncoding error:NULL];
-    if (cached) return cached;
+    if (cached.length) return cached;
 
     NSDictionary *d = UGFetchTabPage(entry[@"id"], NULL);
-    NSString *content = [d valueForKeyPath:@"tab_view.wiki_tab.content"];
+    NSString *content = UGJSONPath(d, @"tab_view.wiki_tab.content");
     if (![content isKindOfClass:[NSString class]] || !content.length) return nil;
-    id applicature = [d valueForKeyPath:@"tab_view.applicature"];
+    id applicature = UGJSONPath(d, @"tab_view.applicature");
     if (![applicature isKindOfClass:[NSDictionary class]]) applicature = nil;
 
     NSMutableString *xml = [NSMutableString stringWithFormat:
@@ -906,7 +981,8 @@ static NSString *UGPackItemXML(NSDictionary *entry) {
     return xml;
 }
 
-// Background warming: own serial queue; each fetch still takes UGHTTPLock.
+// Background warming: own serial queue. Requests coalesce: while a pass runs,
+// further requests only mark it to run once more, so passes never pile up.
 static dispatch_queue_t UGWarmQueue(void) {
     static dispatch_queue_t q;
     static dispatch_once_t once;
@@ -914,14 +990,35 @@ static dispatch_queue_t UGWarmQueue(void) {
     return q;
 }
 
+static void UGWarmPacksPass(void) {
+    NSUInteger ready = 0;
+    for (NSDictionary *e in UGPackEntries(YES)) {
+        @autoreleasepool { if (UGPackItemXML(e)) ready++; }
+    }
+    UGLog(@{ @"kind": @"route", @"route": @"packs-warm", @"ready": @(ready) });
+}
+
 static void UGWarmPacks(void) {
+    @synchronized (UGPackLock()) {
+        gWarmRequested = YES;
+        if (gWarmRunning) return;
+        gWarmRunning = YES;
+    }
     dispatch_async(UGWarmQueue(), ^{
         @autoreleasepool {
-            NSUInteger ready = 0;
-            for (NSDictionary *e in UGPackEntries(YES)) {
-                @autoreleasepool { if (UGPackItemXML(e)) ready++; }
+            BOOL again = YES;
+            while (again) {
+                @synchronized (UGPackLock()) { gWarmRequested = NO; }
+                @try {
+                    UGWarmPacksPass();
+                } @catch (NSException *e) {
+                    UGLog(@{ @"kind": @"exception", @"route": @"packs-warm", @"name": e.name ?: @"", @"reason": e.reason ?: @"" });
+                }
+                @synchronized (UGPackLock()) {
+                    again = gWarmRequested;
+                    if (!again) gWarmRunning = NO;
+                }
             }
-            UGLog(@{ @"kind": @"route", @"route": @"packs-warm", @"ready": @(ready) });
         }
     });
 }
@@ -1138,7 +1235,9 @@ static NSString *UGRouteName(NSURL *url) {
 
 // The client is only ever called on the thread that called startLoading.
 - (void)deliver:(NSArray *)result {
-    if (_stopped) return;
+    BOOL stopped;
+    @synchronized (self) { stopped = _stopped; }
+    if (stopped) return;
     NSInteger status = [result[0] integerValue];
     NSData *data = result[1];
     NSString *ctype = result.count > 2 ? result[2] : @"text/xml; charset=utf-8";
@@ -1175,6 +1274,10 @@ static NSString *UGRouteName(NSURL *url) {
 
     dispatch_async(UGFetchQueue(), ^{
         @autoreleasepool {
+            // Stopped while queued (the app cancelled or moved on): skip the work.
+            BOOL stopped;
+            @synchronized (self) { stopped = self->_stopped; }
+            if (stopped) return;
             NSDate *start = [NSDate date];
             NSInteger status = 503;
             NSString *xml = nil;
@@ -1228,7 +1331,7 @@ static NSString *UGRouteName(NSURL *url) {
 }
 
 - (void)stopLoading {
-    _stopped = YES;
+    @synchronized (self) { _stopped = YES; }
 }
 
 @end
