@@ -25,8 +25,9 @@ Not affiliated with Ultimate Guitar.
 - Offline: tabs read before open again with no network, and a search falls
   back to what was read or to the tabs already on the device
 - Favorites: each list keeps its search bar in reach, and sorts by name
-- iPad: a native layout in portrait and landscape, navigation down the left
-  side, and the list a tab was opened from beside the tab in landscape
+- iPad: a native layout in portrait and landscape, the app's own navigation
+  bar (or a rail down the left, see Settings), and the list a tab was opened
+  from beside the tab in landscape
 
 Removed: the rating bar, "Now playing", the big search button and the
 notification badges.
@@ -49,8 +50,13 @@ iPad layout. Nothing in the app needs editing: a small part of the tweak tells
 SpringBoard not to run it in the iPhone-sized window. Restart SpringBoard once
 after installing (Cydia offers it).
 
-Checked on an iPad 2 (iOS 6.1.3): the rail down the left with the app's own
-tab bar hidden, the Top 100 list beside a tab it opened, and the reading
+Navigation is the app's own on both devices: the bottom bar with its order,
+icons and labels, and the original navigation bars and back buttons. The rail
+is off by default; Settings > UG Revived > Side navigation turns it on, and
+then it takes the bottom bar's place on an iPad.
+
+Checked on an iPad 2 and an iPhone 4S (iOS 6.1.3): the original bottom bar on
+both, the Top 100 list beside a tab it opened on the iPad, and the reading
 settings (size, dark, wrapped lines, the column) on a real tab.
 
 ## Settings
