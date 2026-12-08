@@ -16,7 +16,8 @@ UGRevival_FILES = Tweak.xm \
     src/UGIPadLayout.xm \
     src/UGPrefs.xm \
     src/UGReading.xm \
-    src/UGFavorites.xm
+    src/UGFavorites.xm \
+    src/UGPadShell.xm
 UGRevival_FRAMEWORKS = Foundation UIKit CoreGraphics ImageIO QuartzCore
 # -marm is required. A Thumb-2 build puts even pointers in __mod_init_func,
 # which iOS 6 dyld calls as ARM, and the app dies with SIGILL before main().

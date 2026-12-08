@@ -14,6 +14,12 @@ static const void *kUGReadingOffset = &kUGReadingOffset;  // offset to resume at
 static __weak UIWebView *gUGTabReader;                   // the tab page being read
 static BOOL gUGReadingAwake;                             // the idle timer is off because of us
 
+// On a wide screen the text keeps a readable column instead of running the
+// full width; a phone keeps the app's own width.
+static CGFloat UGReadingWidth(void) {
+    return UGIsPad() ? 720 : 0;
+}
+
 static NSInteger UGReadingSize(void) {
     NSInteger size = UGPrefInt(@"TabFontSize", 0);
     return (size >= 10 && size <= 32) ? size : 0;
@@ -21,23 +27,25 @@ static NSInteger UGReadingSize(void) {
 
 // The stylesheet: the app's own text size unless one was picked, and wrapped
 // lines so a long chord line is read instead of scrolled sideways.
-NSString *UGReadingCSS(NSInteger size, BOOL dark) {
+NSString *UGReadingCSS(NSInteger size, BOOL dark, CGFloat maxWidth) {
     NSMutableString *css = [NSMutableString stringWithString:
         @"html{-webkit-text-size-adjust:none;}\n"
          "body{margin:0 !important;padding:0 8px 40px !important;}\n"
          "pre{white-space:pre-wrap !important;word-wrap:break-word !important;}\n"];
     if (size >= 10) [css appendFormat:@"body,pre{font-size:%ldpx !important;}\npre{line-height:1.35 !important;}\n",
                                               (long)size];
+    if (maxWidth >= 300) [css appendFormat:
+        @"body{max-width:%.0fpx !important;margin-left:auto !important;margin-right:auto !important;}\n", maxWidth];
     if (dark) [css appendString:@"html,body{background:#111 !important;color:#d8d8d8 !important;}\n"
                                "pre{color:inherit !important;}\n"
                                "font.chord,a{color:#9ecbff !important;}\n"];
     return css;
 }
 
-NSString *UGReadingStyledHTML(NSString *html, NSInteger size, BOOL dark) {
+NSString *UGReadingStyledHTML(NSString *html, NSInteger size, BOOL dark, CGFloat maxWidth) {
     if (![html isKindOfClass:[NSString class]] || !html.length) return html;
     NSString *style = [NSString stringWithFormat:@"<style type=\"text/css\">%@</style>",
-                                                 UGReadingCSS(size, dark)];
+                                                 UGReadingCSS(size, dark, maxWidth)];
     NSRange head = [html rangeOfString:@"</head>" options:NSCaseInsensitiveSearch];
     if (head.location != NSNotFound)
         return [html stringByReplacingCharactersInRange:head withString:[style stringByAppendingString:@"</head>"]];
@@ -61,7 +69,7 @@ static void UGApplyReadingScript(UIWebView *web) {
     NSInteger size = UGReadingSize();
     BOOL dark = UGPrefBool(@"DarkReading", NO);
     if (!size && !dark) return;
-    NSString *css = [UGReadingCSS(size, dark) stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
+    NSString *css = [UGReadingCSS(size, dark, UGReadingWidth()) stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
     NSString *js = [NSString stringWithFormat:
         @"(function(){var s=document.getElementById('ug-reading');"
          "if(!s){var h=document.head||document.getElementsByTagName('head')[0];if(!h)return;"
@@ -137,7 +145,7 @@ static NSData *UGStyledTabData(UIWebView *web, NSData *data) {
     NSInteger size = UGReadingSize();
     BOOL dark = UGPrefBool(@"DarkReading", NO);
     if (!size && !dark) return data;
-    NSString *styled = UGReadingStyledHTML(html, size, dark);
+    NSString *styled = UGReadingStyledHTML(html, size, dark, UGReadingWidth());
     NSData *out = [styled dataUsingEncoding:NSUTF8StringEncoding];
     return out ?: data;
 }

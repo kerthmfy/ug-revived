@@ -9,7 +9,9 @@
 #   wait SECONDS      pause
 #   anything else     a harness command, run inside the app:
 #                     shot NAME | tab N | rotate p|u|l|r | type TEXT |
-#                     button TITLE | row N [SECTION] | back | dump
+#                     button TITLE | row N [SECTION] | back | dump |
+#                     tables | selfcheck | shell | css | recent |
+#                     readpos | focus | ivar NAME
 #
 # Example:
 #   ./ugtest.sh 192.168.100.130 launch "wait 6" "shot home" "rotate l" "wait 2" "shot home-l"

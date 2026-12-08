@@ -22,6 +22,7 @@
 #import "UGFavorites.h"
 #import "UGReading.h"
 #import "UGPrefs.h"
+#import "UGPadShell.h"
 
 static NSString *const kHandledKey = @"UGRevivalHandled";
 static NSString *const kAppTabURL = @"http://app.ultimate-guitar.com/iphone/tab.php?id=%@&app_version=2.1.0";

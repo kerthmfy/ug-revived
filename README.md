@@ -23,7 +23,8 @@ Not affiliated with Ultimate Guitar.
   reading position kept per tab, and the screen kept awake while reading
 - Recent searches, offered before a word is typed
 - Favorites: each list keeps its search bar in reach, and sorts by name
-- iPad: a native layout in portrait and landscape
+- iPad: a native layout in portrait and landscape, navigation down the left
+  side, and the list a tab was opened from beside the tab in landscape
 
 Removed: the rating bar, "Now playing", the big search button and the
 notification badges.
@@ -59,6 +60,8 @@ needs the value, usually the next tab opened):
 | Keep screen awake while reading | on |
 | Recent searches | on |
 | Sort favorites by name | on |
+| Side navigation (iPad) | on |
+| List beside the tab (iPad, landscape) | on |
 
 Reading positions and recent searches are kept in the app's own Documents
 folder, and never leave the device.
@@ -85,6 +88,27 @@ make package FINALPACKAGE=1        # release .deb in tweak/packages/
 `make UGDEBUG=1` adds a test harness driven by `tweak/ugtest.sh`; release
 builds contain none of it. How the app talks to its old servers, and how each
 route is answered now, is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+### Checking a build on the device
+
+Changes made by the tweak are not visible from a Mac, so the debug build
+answers over SSH instead. Install it with `make UGDEBUG=1` then
+`./deploy.sh <device-ip>`, and drive it:
+
+```sh
+cd tweak
+./ugtest.sh <ip> launch "wait 8" selfcheck shell "shot home"
+./pull-log.sh <ip>            # what every step answered
+open shots/home.png           # the screen it was on
+```
+
+`selfcheck` checks the tweak's own decisions inside the app (the rail and panel
+sizes, the reading column, recent searches, the hash) and answers how many
+passed. `shell` answers what the iPad shell is doing now (rail, tab bar, panel,
+screen size). `css`, `recent` and `readpos` answer the reading settings and
+what is stored. `tables`, `dump` and `shot` show the screen: table geometry,
+the view tree, and a screenshot. Every answer is a line in the probe log
+(`<app>/Documents/ug-probe.jsonl`), with no tab text in it.
 
 ---
 ## AI Disclosure

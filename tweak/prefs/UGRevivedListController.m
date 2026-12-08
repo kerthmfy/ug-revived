@@ -104,6 +104,11 @@ static void UGSetSetting(NSString *key, id value) {
         [list addObject:[self switchNamed:@"Remember reading position" key:@"RememberPosition" on:YES]];
         [list addObject:[self switchNamed:@"Keep screen awake while reading" key:@"KeepAwake" on:YES]];
 
+        [list addObject:[self groupWithFooter:@"On iPad: navigation down the side, and the list "
+                                              @"left open beside a tab in landscape."]];
+        [list addObject:[self switchNamed:@"Side navigation" key:@"iPadSidebar" on:YES]];
+        [list addObject:[self switchNamed:@"List beside the tab" key:@"iPadSplit" on:YES]];
+
         [list addObject:[self groupWithFooter:@"Recent searches are offered before a word is typed."]];
         [list addObject:[self switchNamed:@"Recent searches" key:@"RecentSearches" on:YES]];
         [list addObject:[self switchNamed:@"Sort favorites by name" key:@"FavoritesSort" on:YES]];

@@ -371,12 +371,67 @@ static NSString *UGRunCommand(NSString *line) {
     }
     if ([cmd isEqualToString:@"css"]) {
         // The stylesheet the next tab gets, from the current settings.
-        return UGReadingCSS(UGPrefInt(@"TabFontSize", 0), UGPrefBool(@"DarkReading", NO));
+        return UGReadingCSS(UGPrefInt(@"TabFontSize", 0), UGPrefBool(@"DarkReading", NO),
+                            UGIsPad() ? 720 : 0);
     }
     if ([cmd isEqualToString:@"recent"]) {
         if ([arg hasPrefix:@"add "]) { UGRecentSearchesAdd([arg substringFromIndex:4]); return @"ok"; }
         if ([arg isEqualToString:@"clear"]) { UGDataSave(@{}, @"ug-searches.plist"); return @"ok"; }
         return [UGRecentSearches() componentsJoinedByString:@" | "];
+    }
+    if ([cmd isEqualToString:@"shell"]) {
+        // The iPad shell as it stands: rail, tab bar, panel and the screen.
+        UIView *app = nil;
+        for (UIView *v in [UIApplication sharedApplication].keyWindow.subviews)
+            if ([v isKindOfClass:NSClassFromString(@"UGTABSProApplicationView")]) app = v;
+        UIView *rail = [[app viewWithTag:0x554C] isKindOfClass:[UIView class]] ? [app viewWithTag:0x554C] : nil;
+        UIView *panel = [[app viewWithTag:0x554D] isKindOfClass:[UIView class]] ? [app viewWithTag:0x554D] : nil;
+        UITabBarController *tbc = UGTabBarController();
+        UIViewController *vc = UGVisibleScreen();
+        return [NSString stringWithFormat:@"rail=%.0f railView=%@ tabBar=%@ panel=%@ screen=%@ %.0fx%.0f",
+                UGPadRail(), rail && !rail.hidden ? @"shown" : @"none",
+                tbc.tabBar.hidden ? @"hidden" : @"shown", panel && !panel.hidden ? @"shown" : @"none",
+                NSStringFromClass([vc class]),
+                vc.isViewLoaded ? vc.view.bounds.size.width : 0, vc.isViewLoaded ? vc.view.bounds.size.height : 0];
+    }
+    if ([cmd isEqualToString:@"selfcheck"]) {
+        // Everything the tweak decides on its own, checked in the app: the
+        // answers are in the probe log, so the app's look isn't needed.
+        NSMutableArray *out = [NSMutableArray array];
+        NSUInteger failed = 0;
+#define UG_CHECK(cond, name) do { \
+            BOOL ok_ = (cond); \
+            if (!ok_) failed++; \
+            [out addObject:[NSString stringWithFormat:@"%@ %@", ok_ ? @"ok" : @"FAIL", name]]; } while (0)
+        UG_CHECK(UGPadRailWidthFor(500) == 0, @"rail: none on a narrow screen");
+        UG_CHECK(UGPadRailWidthFor(768) == 65, @"rail: 65 pt on 768");
+        UG_CHECK(UGPadRailWidthFor(1024) == 87, @"rail: 87 pt on 1024");
+        UG_CHECK(UGPadRailWidthFor(1536) == 96, @"rail: capped at 96 pt");
+        UG_CHECK(UGPadPanelWidthFor(600) == 0, @"panel: no room on a narrow screen");
+        UG_CHECK(UGPadPanelWidthFor(768) == 300, @"panel: 300 pt at its narrowest");
+        UG_CHECK(UGPadPanelWidthFor(1024) == 369, @"panel: 369 pt on 1024");
+        UG_CHECK(UGPadPanelWidthFor(1536) == 460, @"panel: capped at 460 pt");
+        NSString *css = UGReadingCSS(18, NO, 720);
+        UG_CHECK([css rangeOfString:@"font-size:18px"].location != NSNotFound, @"css: the picked size");
+        UG_CHECK([css rangeOfString:@"max-width:720px"].location != NSNotFound, @"css: a column on a wide screen");
+        UG_CHECK([UGReadingCSS(0, NO, 0) rangeOfString:@"max-width:"].location == NSNotFound,
+                 @"css: the app's width on a phone");
+        UG_CHECK([UGReadingCSS(0, YES, 0) rangeOfString:@"#111"].location != NSNotFound, @"css: dark");
+        UG_CHECK([UGRecentMerged(@[ @"a" ], @"A", 20) isEqual:@[ @"A" ]], @"recent: no duplicate in another case");
+        UG_CHECK([UGDataHash(@"x") isEqualToString:UGDataHash(@"x")], @"hash: the same page keeps its key");
+        if (UGIsPad()) {
+            UITabBarController *tbc = UGTabBarController();
+            CGFloat rail = UGPadRail();
+            if (tbc) UG_CHECK(rail > 0 ? tbc.tabBar.hidden : !tbc.tabBar.hidden,
+                              @"shell: the rail replaces the tab bar");
+            UIViewController *vc = UGVisibleScreen();
+            if (vc && vc.isViewLoaded && vc.view.superview)
+                UG_CHECK(vc.view.frame.size.width <= vc.view.superview.bounds.size.width + 0.5,
+                         @"shell: a screen fits what is left of the width");
+        }
+#undef UG_CHECK
+        return [NSString stringWithFormat:@"%lu ok, %lu failed: %@", (unsigned long)(out.count - failed),
+                                          (unsigned long)failed, [out componentsJoinedByString:@" | "]];
     }
     if ([cmd isEqualToString:@"readpos"]) {
         // Reading positions kept for tabs read on this device.
