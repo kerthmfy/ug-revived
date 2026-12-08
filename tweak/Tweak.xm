@@ -419,6 +419,20 @@ static NSString *UGRunCommand(NSString *line) {
         UG_CHECK([UGReadingCSS(0, YES, 0) rangeOfString:@"#111"].location != NSNotFound, @"css: dark");
         UG_CHECK([UGRecentMerged(@[ @"a" ], @"A", 20) isEqual:@[ @"A" ]], @"recent: no duplicate in another case");
         UG_CHECK([UGDataHash(@"x") isEqualToString:UGDataHash(@"x")], @"hash: the same page keeps its key");
+        NSString *page = @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tab id=\"1\" name=\"n\">"
+                          "<content><![CDATA[x]]></content></tab>\n";
+        NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+        UG_CHECK(UGTabCacheValid(page), @"cache: a tab page is accepted");
+        UG_CHECK(!UGTabCacheValid([page substringToIndex:page.length - 10]), @"cache: a cut page is refused");
+        UG_CHECK(!UGTabCacheValid(@""), @"cache: an empty page is refused");
+        UG_CHECK(!UGTabCacheValid(@"<?xml version=\"1.0\"?>\n<results/>\n"), @"cache: another route's page is refused");
+        UG_CHECK(UGTabCacheEntryFresh(@{ @"at": @(now) }, now), @"cache: what was just read is fresh");
+        UG_CHECK(!UGTabCacheEntryFresh(@{ @"at": @(now - 8 * 24 * 60 * 60) }, now), @"cache: a week old is read again");
+        UG_CHECK(UGTabCacheEntryKept(@{ @"at": @(now - 8 * 24 * 60 * 60) }, now), @"cache: a week old is kept for offline");
+        UG_CHECK(!UGTabCacheEntryKept(@{ @"at": @(now - 61 * 24 * 60 * 60) }, now), @"cache: two months old goes");
+        UG_CHECK([UGTabCachePath(@"/tmp", @"1001") isEqualToString:@"/tmp/1001.plist"], @"cache: a tab's file");
+        UG_CHECK([UGTabCachePath(@"/tmp", @"../1001") isEqualToString:@"/tmp/1001.plist"], @"cache: an odd id stays in its folder");
+        UG_CHECK(UGTabCachePath(@"/tmp", @"") == nil, @"cache: no id, no file");
         if (UGIsPad()) {
             UITabBarController *tbc = UGTabBarController();
             CGFloat rail = UGPadRail();
@@ -432,6 +446,20 @@ static NSString *UGRunCommand(NSString *line) {
 #undef UG_CHECK
         return [NSString stringWithFormat:@"%lu ok, %lu failed: %@", (unsigned long)(out.count - failed),
                                           (unsigned long)failed, [out componentsJoinedByString:@" | "]];
+    }
+    if ([cmd isEqualToString:@"cache"]) {
+        // cache | cache prune: what is kept on the device, and its size.
+        if ([arg isEqualToString:@"prune"]) {
+            UGTabCachePrune();
+            UGPackCachePrune();
+            return @"pruned";
+        }
+        NSFileManager *fm = [NSFileManager defaultManager];
+        NSUInteger tabs = [[fm contentsOfDirectoryAtPath:UGDocPath(@"ug-revival-tabs") error:NULL] count];
+        NSUInteger packs = [[fm contentsOfDirectoryAtPath:UGDocPath(@"ug-revival-packs") error:NULL] count];
+        NSUInteger search = [[fm contentsOfDirectoryAtPath:UGDocPath(@"ug-revival-search") error:NULL] count];
+        return [NSString stringWithFormat:@"tabs=%lu packs=%lu searches=%lu", (unsigned long)tabs,
+                                          (unsigned long)packs, (unsigned long)search];
     }
     if ([cmd isEqualToString:@"readpos"]) {
         // Reading positions kept for tabs read on this device.
@@ -520,6 +548,14 @@ static void UGPollCommands(void) {
             @autoreleasepool {
                 NSInteger st = 0;
                 (void)UGRouteTop(&st);
+            }
+        });
+        // Keep what is kept on the device small: expired pages go at launch
+        // (they are read on the fetch queue, so this doesn't delay the app).
+        dispatch_async(UGFetchQueue(), ^{
+            @autoreleasepool {
+                UGTabCachePrune();
+                UGPackCachePrune();
             }
         });
     }

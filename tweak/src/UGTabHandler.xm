@@ -33,16 +33,37 @@ NSString *UGRouteTab(NSDictionary *q, NSInteger *status) {
     // The Tab Pro demo and bulk favorite refresh aren't bridged yet.
     if (q[@"get_demo"] || q[@"ids[]"]) { *status = 503; return nil; }
 
-    NSInteger st = 0;
-    NSDictionary *d = UGFetchTabPage(q[@"id"], &st);
-    if (st == 404 && !d) {
-        UGLog(@{ @"kind": @"route", @"route": @"tab", @"error": @"unknown id" });
-        *status = 404;
-        return nil;
+    NSString *tid = UGStr(q[@"id"]);
+
+    // Read before: answered from the device at once, until the page is a week
+    // old. After that it is fetched again, so an edited tab shows up.
+    BOOL fresh = NO;
+    NSDictionary *cached = UGTabCacheRead(tid, &fresh);
+    if (cached && fresh) {
+        UGRememberTabChords([cached[@"chords"] isKindOfClass:[NSArray class]] ? cached[@"chords"] : @[]);
+        UGLog(@{ @"kind": @"route", @"route": @"tab", @"cache": @"fresh" });
+        *status = 200;
+        return cached[@"xml"];
     }
-    NSDictionary *tab = d[@"tab"];
+
+    NSInteger st = 0;
+    NSDictionary *d = UGFetchTabPage(tid, &st);
+    NSDictionary *tab = [d isKindOfClass:[NSDictionary class]] ? d[@"tab"] : nil;
     NSString *content = UGJSONPath(d, @"tab_view.wiki_tab.content");
     if (![tab isKindOfClass:[NSDictionary class]] || ![content isKindOfClass:[NSString class]] || !content.length) {
+        // No network, or a page that changed: what was read before is better
+        // than an empty screen, and a tab in the app's favorites still opens.
+        if (cached) {
+            UGRememberTabChords([cached[@"chords"] isKindOfClass:[NSArray class]] ? cached[@"chords"] : @[]);
+            UGLog(@{ @"kind": @"route", @"route": @"tab", @"cache": @"stale", @"status": @(st) });
+            *status = 200;
+            return cached[@"xml"];
+        }
+        if (st == 404 && !d) {
+            UGLog(@{ @"kind": @"route", @"route": @"tab", @"error": @"unknown id" });
+            *status = 404;
+            return nil;
+        }
         UGLog(@{ @"kind": @"route", @"route": @"tab", @"error": d ? @"no content" : @"no page data", @"status": @(st) });
         *status = 503;
         return nil;
@@ -54,7 +75,8 @@ NSString *UGRouteTab(NSDictionary *q, NSInteger *status) {
     id applicature = UGJSONPath(d, @"tab_view.applicature");
     if (![applicature isKindOfClass:[NSDictionary class]]) applicature = nil;
     NSString *chords = UGChordsXML(applicature);
-    UGRememberTabChords(UGChordVariations(applicature));
+    NSArray *vars = UGChordVariations(applicature);
+    UGRememberTabChords(vars);
     NSString *xml = [NSString stringWithFormat:
         @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
          "<tab id=\"%1$@\" tab_id=\"%1$@\" name=\"%2$@\" artist=\"%3$@\" type=\"%4$@\" type_2=\"\" version=\"%5$@\" "
@@ -68,8 +90,11 @@ NSString *UGRouteTab(NSDictionary *q, NSInteger *status) {
         UGXMLAttr([tuning isKindOfClass:[NSString class]] ? tuning : @"E A D G B E"),
         UGDate(tab[@"date"]), UGCDATASafe(UGTabBody(content)), chords];
 
+    // Kept for the next visit, and for reading with no network.
+    UGTabCacheWrite(tid, xml, vars, UGStr(tab[@"type"]));
     UGLog(@{ @"kind": @"route", @"route": @"tab", @"content_chars": @(content.length),
-             @"chords": @([applicature count]), @"has_diagrams": @(chords.length > 0) });
+             @"chords": @([applicature count]), @"has_diagrams": @(chords.length > 0),
+             @"cache": @"write" });
     *status = 200;
     return xml;
 }
@@ -96,6 +121,24 @@ static NSString *UGPackCacheDir(void) {
     NSString *dir = UGDocPath(@"ug-revival-packs");
     [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
     return dir;
+}
+
+// The pack list is rebuilt after a week, so an item nothing points at any more
+// goes after two months: the device keeps the packs it shows, and no more.
+void UGPackCachePrune(void) {
+    NSString *dir = UGPackCacheDir();
+    NSArray *names = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:NULL];
+    const NSTimeInterval keep = 60 * 24 * 60 * 60;
+    NSUInteger removed = 0;
+    for (NSString *name in names) {
+        if (![name.pathExtension isEqualToString:@"xml"]) continue;
+        NSString *path = [dir stringByAppendingPathComponent:name];
+        NSDate *mtime = [[[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL] fileModificationDate];
+        if (mtime && -[mtime timeIntervalSinceNow] < keep) continue;
+        [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+        removed++;
+    }
+    if (removed) UGLog(@{ @"kind": @"cache", @"what": @"packs", @"removed": @(removed) });
 }
 
 // Pack entries: @{id, name, artist, group}. A rebuild runs under UGPackLock(),
@@ -177,7 +220,7 @@ static NSString *UGPackListXML(NSArray *entries) {
 static NSString *UGPackItemXML(NSDictionary *entry) {
     NSString *cache = [UGPackCacheDir() stringByAppendingPathComponent:[entry[@"id"] stringByAppendingString:@".xml"]];
     NSString *cached = [NSString stringWithContentsOfFile:cache encoding:NSUTF8StringEncoding error:NULL];
-    if (cached.length) return cached;
+    if (cached.length && [cached rangeOfString:@"<item "].location != NSNotFound) return cached;
 
     NSDictionary *d = UGFetchTabPage(entry[@"id"], NULL);
     NSString *content = UGJSONPath(d, @"tab_view.wiki_tab.content");

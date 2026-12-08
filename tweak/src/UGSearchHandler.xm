@@ -31,7 +31,65 @@ static NSUInteger UGAppendResultRows(NSMutableString *xml, NSArray *tabs) {
     return kept;
 }
 
+// -------------------------------------------------------------- search cache
+//
+// A query's results are kept for an hour (typing it again, or paging back and
+// forth, needs no network), and for two weeks for offline reading. With no
+// network and nothing kept, the tabs already on the device are searched.
+
+static const NSTimeInterval kUGSearchCacheTTL = 60 * 60;
+static const NSTimeInterval kUGSearchCacheKeep = 14 * 24 * 60 * 60;
+
+static NSString *UGSearchCachePath(NSString *key) {
+    static NSString *dir;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        dir = UGDocPath(@"ug-revival-search");
+        [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES
+                                                    attributes:nil error:NULL];
+    });
+    NSString *name = key.length ? UGDataHash(key) : nil;
+    return name ? [dir stringByAppendingPathComponent:[name stringByAppendingPathExtension:@"xml"]] : nil;
+}
+
+// The kept results: only when the app could parse them (a cut file is no
+// cache), and only while they are young enough for what was asked.
+static NSString *UGSearchCacheRead(NSString *key, BOOL freshOnly) {
+    if (!key.length) return nil;
+    NSString *path = UGSearchCachePath(key);
+    if (!path) return nil;
+    NSDate *mtime = [[[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL] fileModificationDate];
+    NSString *xml = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
+    if (!xml.length || !mtime || [xml rangeOfString:@"</results>"].location == NSNotFound) return nil;
+    NSTimeInterval age = -[mtime timeIntervalSinceNow];
+    if (age >= kUGSearchCacheKeep) return nil;
+    if (freshOnly && age >= kUGSearchCacheTTL) return nil;
+    return xml;
+}
+
+static void UGSearchCacheWrite(NSString *key, NSString *xml) {
+    if (!key.length || !xml.length) return;
+    if ([xml rangeOfString:@"</results>"].location == NSNotFound) return;
+    NSString *path = UGSearchCachePath(key);
+    if (path) [xml writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+}
+
+// A search with no network: the tabs on the device that match the query, in
+// the app's own <results> shape, so a result still opens its kept tab.
+static NSString *UGCachedSearchXML(NSString *value, NSInteger page, NSUInteger limit) {
+    if (page != 1 || !value.length) return nil;
+    NSArray *rows = UGTabCacheMatches(value, limit);
+    if (!rows.count) return nil;
+    NSMutableString *xml = [NSMutableString stringWithFormat:
+        @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<results page=\"1\" total=\"%lu\" bands_found=\"0\">\n",
+        (unsigned long)rows.count];
+    UGAppendResultRows(xml, rows);
+    [xml appendString:@"</results>\n"];
+    return xml;
+}
+
 // Artists have no numeric id in UG's search filters, so the app gets a stable
+
 // id derived from the artist URL, and the URL is remembered under "band:<id>".
 static NSString *UGBandID(NSString *artistPath) {
     uint32_t h = 2166136261u;  // FNV-1a
@@ -88,6 +146,18 @@ NSString *UGRouteSearch(NSDictionary *q, NSInteger *status) {
     NSInteger page = MAX(1, [q[@"page"] integerValue]);
     // A search the user typed is remembered, and offered next time.
     if (page == 1 && value.length) UGRecentSearchesAdd(value);
+
+    // Typed before, or paged back to: answered as it was, with no network.
+    id types = q[@"type[]"];
+    NSString *typeKey = [types isKindOfClass:[NSArray class]] ? [types componentsJoinedByString:@","]
+                                                             : (types ?: @"");
+    NSString *cacheKey = [NSString stringWithFormat:@"%@|%ld|%@", value, (long)page, typeKey];
+    NSString *keptResults = UGSearchCacheRead(cacheKey, YES);
+    if (keptResults) {
+        UGLog(@{ @"kind": @"route", @"route": @"search", @"cache": @"fresh" });
+        *status = 200;
+        return keptResults;
+    }
     NSMutableString *url = [NSMutableString stringWithFormat:
         @"https://www.ultimate-guitar.com/search.php?search_type=title&value=%@&page=%ld",
         UGURLEncode(value), (long)page];
@@ -96,7 +166,24 @@ NSString *UGRouteSearch(NSDictionary *q, NSInteger *status) {
 
     NSInteger st = 0;
     NSDictionary *d = UGPageData(UGFetch(url, &st));
-    if (!d) { *status = st == 404 ? 200 : 503; return st == 404 ? UGEmptyResults() : nil; }
+    if (!d) {
+        // No network: what this query answered before, else the tabs already
+        // on the device that match it, so a search is never an error screen.
+        NSString *stale = UGSearchCacheRead(cacheKey, NO);
+        if (stale) {
+            UGLog(@{ @"kind": @"route", @"route": @"search", @"cache": @"stale", @"status": @(st) });
+            *status = 200;
+            return stale;
+        }
+        NSString *offline = UGCachedSearchXML(value, page, 30);
+        if (offline) {
+            UGLog(@{ @"kind": @"route", @"route": @"search", @"cache": @"offline", @"status": @(st) });
+            *status = 200;
+            return offline;
+        }
+        *status = st == 404 ? 200 : 503;
+        return st == 404 ? UGEmptyResults() : nil;
+    }
 
     NSArray *results = [d[@"results"] isKindOfClass:[NSArray class]] ? d[@"results"] : @[];
     UGRememberURLs(results);
@@ -163,6 +250,7 @@ NSString *UGRouteSearch(NSDictionary *q, NSInteger *status) {
         }
     }
     [xml appendString:@"</results>\n"];
+    UGSearchCacheWrite(cacheKey, xml);
     UGLog(@{ @"kind": @"route", @"route": @"search", @"results": @(results.count), @"kept": @(kept),
              @"bands": @(bands), @"artist_rows": @(artistRows), @"pages": @(pages) });
     *status = 200;

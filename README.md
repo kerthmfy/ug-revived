@@ -22,6 +22,8 @@ Not affiliated with Ultimate Guitar.
 - Reading: a bigger or smaller tab text, dark reading, wrapped long lines, the
   reading position kept per tab, and the screen kept awake while reading
 - Recent searches, offered before a word is typed
+- Offline: tabs read before open again with no network, and a search falls
+  back to what was read or to the tabs already on the device
 - Favorites: each list keeps its search bar in reach, and sorts by name
 - iPad: a native layout in portrait and landscape, navigation down the left
   side, and the list a tab was opened from beside the tab in landscape
@@ -65,6 +67,20 @@ needs the value, usually the next tab opened):
 
 Reading positions and recent searches are kept in the app's own Documents
 folder, and never leave the device.
+
+## Offline
+
+What the app has already opened is kept on the device. A tab's page and its
+chord shapes are kept for a week, then fetched again (so an edited tab shows
+up), and kept for two months for reading with no network. A search's results
+are kept for an hour, and for two weeks offline; with no network and nothing
+kept for a query, the tabs on the device that match it are offered instead, and
+they open from the same cache.
+
+Every page is checked before it is kept and when it is read: a page the app
+could not parse is dropped and fetched again, and a failed write never leaves
+a half-written file behind. At launch the caches are pruned: pages older than
+two months go, and all but the newest 300 tabs.
 
 ## Install
 
