@@ -369,6 +369,20 @@ static NSString *UGRunCommand(NSString *line) {
         [nav popViewControllerAnimated:YES];
         return @"ok";
     }
+    if ([cmd isEqualToString:@"css"]) {
+        // The stylesheet the next tab gets, from the current settings.
+        return UGReadingCSS(UGPrefInt(@"TabFontSize", 0), UGPrefBool(@"DarkReading", NO));
+    }
+    if ([cmd isEqualToString:@"recent"]) {
+        if ([arg hasPrefix:@"add "]) { UGRecentSearchesAdd([arg substringFromIndex:4]); return @"ok"; }
+        if ([arg isEqualToString:@"clear"]) { UGDataSave(@{}, @"ug-searches.plist"); return @"ok"; }
+        return [UGRecentSearches() componentsJoinedByString:@" | "];
+    }
+    if ([cmd isEqualToString:@"readpos"]) {
+        // Reading positions kept for tabs read on this device.
+        return [NSString stringWithFormat:@"%lu tabs remembered",
+                                          (unsigned long)UGDataLoad(@"ug-reading.plist").count];
+    }
     if ([cmd isEqualToString:@"dump"]) {
         UIWindow *w = [UIApplication sharedApplication].keyWindow;
         NSMutableArray *lines = [NSMutableArray array];

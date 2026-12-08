@@ -3,7 +3,7 @@ ARCHS = armv7
 
 include $(THEOS)/makefiles/common.mk
 
-# Settings > UG Revived: nothing to configure, just a thank-you page.
+# Settings > UG Revived: reading, search and favorites options.
 BUNDLE_NAME = UGRevivedPrefs
 UGRevivedPrefs_FILES = UGRevivedListController.m
 UGRevivedPrefs_INSTALL_PATH = /Library/PreferenceBundles

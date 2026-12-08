@@ -86,6 +86,8 @@ NSString *UGRouteSearch(NSDictionary *q, NSInteger *status) {
 
     NSString *value = q[@"value"] ?: @"";
     NSInteger page = MAX(1, [q[@"page"] integerValue]);
+    // A search the user typed is remembered, and offered next time.
+    if (page == 1 && value.length) UGRecentSearchesAdd(value);
     NSMutableString *url = [NSMutableString stringWithFormat:
         @"https://www.ultimate-guitar.com/search.php?search_type=title&value=%@&page=%ld",
         UGURLEncode(value), (long)page];
@@ -266,6 +268,107 @@ static BOOL UGIsLatestSuggest(NSString *q) {
 - (void)onSocket:(id)sock didReadData:(NSData *)data withTag:(long)tag;
 @end
 
+// ------------------------------------------------------------------ recents
+//
+// The searches typed on this device, newest first, and the suggestions of a
+// query typed a moment ago: a query typed again is answered without the
+// network, and a failed fetch falls back to what is already known.
+
+static NSString *const kUGSearchFile = @"ug-searches.plist";
+static const NSUInteger kUGSearchKeep = 20;
+static const NSTimeInterval kUGSuggestionTTL = 120;
+
+// list with query added at the front: at most cap entries, and no duplicate.
+NSArray *UGRecentMerged(NSArray *list, NSString *query, NSUInteger cap) {
+    if (![list isKindOfClass:[NSArray class]]) list = @[];
+    NSString *q = [query isKindOfClass:[NSString class]]
+        ? [query stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] : @"";
+    if (!q.length) return list;
+    NSMutableArray *out = [NSMutableArray arrayWithObject:q];
+    for (id old in list) {
+        if (![old isKindOfClass:[NSString class]] || ![old length]) continue;
+        if ([old caseInsensitiveCompare:q] == NSOrderedSame) continue;
+        if (out.count >= cap) break;
+        [out addObject:old];
+    }
+    return out;
+}
+
+// The entries of list that contain query, in list order.
+NSArray *UGRecentMatching(NSArray *list, NSString *query, NSUInteger cap) {
+    if (![list isKindOfClass:[NSArray class]]) return @[];
+    NSString *q = [query isKindOfClass:[NSString class]]
+        ? [[query lowercaseString] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
+        : @"";
+    NSMutableArray *out = [NSMutableArray array];
+    for (id s in list) {
+        if (![s isKindOfClass:[NSString class]] || ![s length]) continue;
+        if (q.length && [[s lowercaseString] rangeOfString:q].location == NSNotFound) continue;
+        if (out.count >= cap) break;
+        [out addObject:s];
+    }
+    return out;
+}
+
+NSArray *UGRecentSearches(void) {
+    id list = UGDataLoad(kUGSearchFile)[@"searches"];
+    return [list isKindOfClass:[NSArray class]] ? list : @[];
+}
+
+void UGRecentSearchesAdd(NSString *query) {
+    if (!UGPrefBool(@"RecentSearches", YES)) return;
+    UGDataSave(@{ @"searches": UGRecentMerged(UGRecentSearches(), query, kUGSearchKeep) }, kUGSearchFile);
+}
+
+static NSMutableDictionary *gUGSuggestionCache;   // query -> @{ items, at }, guarded by UGSuggestLock()
+
+static NSArray *UGSuggestionCached(NSString *query, BOOL anyAge) {
+    @synchronized (UGSuggestLock()) {
+        id e = query.length ? gUGSuggestionCache[query] : nil;
+        if (![e isKindOfClass:[NSDictionary class]]) return nil;
+        NSArray *items = ((NSDictionary *)e)[@"items"];
+        NSNumber *at = ((NSDictionary *)e)[@"at"];
+        if (![items isKindOfClass:[NSArray class]]) return nil;
+        if (!anyAge && [[NSDate date] timeIntervalSince1970] - at.doubleValue > kUGSuggestionTTL) return nil;
+        return items;
+    }
+}
+
+static void UGSuggestionRemember(NSString *query, NSArray *items) {
+    if (!query.length || ![items isKindOfClass:[NSArray class]]) return;
+    @synchronized (UGSuggestLock()) {
+        if (!gUGSuggestionCache) gUGSuggestionCache = [NSMutableDictionary dictionary];
+        gUGSuggestionCache[query] = @{ @"items": items, @"at": @([[NSDate date] timeIntervalSince1970]) };
+        if (gUGSuggestionCache.count > 20) {
+            NSDictionary *cache = gUGSuggestionCache;
+            NSArray *oldest = [cache.allKeys sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+                id ta = [cache[a] isKindOfClass:[NSDictionary class]] ? cache[a][@"at"] : @0;
+                id tb = [cache[b] isKindOfClass:[NSDictionary class]] ? cache[b][@"at"] : @0;
+                return [(NSNumber *)ta compare:(NSNumber *)tb];
+            }];
+            for (NSUInteger i = 0; i < oldest.count && gUGSuggestionCache.count > 20; i++)
+                [gUGSuggestionCache removeObjectForKey:oldest[i]];
+        }
+    }
+}
+
+// The app's list: a JSON array of the words to offer.
+static void UGDeliverSuggestions(id proxy, NSArray *items, NSString *query) {
+    NSMutableString *payload = [NSMutableString stringWithString:@"["];
+    [items enumerateObjectsUsingBlock:^(NSString *s, NSUInteger i, BOOL *stop) {
+        [payload appendFormat:@"%@\"%@\"", i ? @"," : @"", s];
+    }];
+    [payload appendString:@"]"];
+    NSData *data = [payload dataUsingEncoding:NSUTF8StringEncoding];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        id p = proxy;
+        if (!p || !UGIsLatestSuggest(query)) return;
+        [p onSocket:nil didReadData:data withTag:0];
+    });
+    UGLog(@{ @"kind": @"route", @"route": @"suggest", @"count": @(items.count) });
+}
+
+
 static NSArray *UGFetchSuggestions(NSString *query) {
     NSString *key = [[query lowercaseString] stringByReplacingOccurrencesOfString:@" " withString:@"_"];
     if (key.length > 5) key = [key substringToIndex:5];
@@ -298,6 +401,13 @@ static NSArray *UGFetchSuggestions(NSString *query) {
     NSString *query = [text isKindOfClass:[NSString class]]
         ? [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]] : @"";
     @synchronized (UGSuggestLock()) { gLatestSuggestQuery = query; }
+
+    // Before a word is typed, and while it is one letter long, the list offers
+    // the recent searches, so the search screen opens with something to tap.
+    if (query.length < 2 && UGPrefBool(@"RecentSearches", YES)) {
+        NSArray *recent = UGRecentMatching(UGRecentSearches(), query, 10);
+        if (recent.count) { UGDeliverSuggestions(self, recent, query); return; }
+    }
     if (!query.length) return;
 
     __weak id proxy = self;
@@ -308,20 +418,15 @@ static NSArray *UGFetchSuggestions(NSString *query) {
             // synchronous tab request that waits on this same queue.)
             if (!UGIsLatestSuggest(query)) return;
 
-            NSArray *items = UGFetchSuggestions(query);
-            NSMutableString *payload = [NSMutableString stringWithString:@"["];
-            [items enumerateObjectsUsingBlock:^(NSString *s, NSUInteger i, BOOL *stop) {
-                [payload appendFormat:@"%@\"%@\"", i ? @"," : @"", s];
-            }];
-            [payload appendString:@"]"];
-            NSData *data = [payload dataUsingEncoding:NSUTF8StringEncoding];
-
-            dispatch_async(dispatch_get_main_queue(), ^{
-                id p = proxy;
-                if (!p || !UGIsLatestSuggest(query)) return;
-                [p onSocket:nil didReadData:data withTag:0];
-            });
-            UGLog(@{ @"kind": @"route", @"route": @"suggest", @"count": @(items.count) });
+            // The same prefix typed again is answered from the last fetch.
+            NSArray *items = UGSuggestionCached(query, NO);
+            if (!items) {
+                items = UGFetchSuggestions(query);
+                if (items.count) UGSuggestionRemember(query, items);
+                // Offline: an earlier answer, else the search itself.
+                else items = UGSuggestionCached(query, YES) ?: UGRecentMatching(UGRecentSearches(), query, 10);
+            }
+            UGDeliverSuggestions(proxy, items, query);
         }
     });
 }

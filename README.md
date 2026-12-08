@@ -19,6 +19,10 @@ Not affiliated with Ultimate Guitar.
 - Tools: metronome, chromatic and guitar tuners, chords library
 - Tools pack, Guitar Tools and Tab Pro unlocked (these one-time purchases are
   no longer sold). Tab Pro opens, but Pro tabs themselves are not fetched.
+- Reading: a bigger or smaller tab text, dark reading, wrapped long lines, the
+  reading position kept per tab, and the screen kept awake while reading
+- Recent searches, offered before a word is typed
+- Favorites: each list keeps its search bar in reach, and sorts by name
 - iPad: a native layout in portrait and landscape
 
 Removed: the rating bar, "Now playing", the big search button and the
@@ -41,6 +45,23 @@ Tested on an iPhone 4S and an iPad 2, both on iOS 6.1.3.
 iPad layout. Nothing in the app needs editing: a small part of the tweak tells
 SpringBoard not to run it in the iPhone-sized window. Restart SpringBoard once
 after installing (Cydia offers it).
+
+## Settings
+
+Settings > UG Revived, on the device (a change applies the next time the app
+needs the value, usually the next tab opened):
+
+| option | default |
+|---|---|
+| Tab font size (app default, 13, 15, 18 or 21 pt) | app default |
+| Dark reading mode | off |
+| Remember reading position | on |
+| Keep screen awake while reading | on |
+| Recent searches | on |
+| Sort favorites by name | on |
+
+Reading positions and recent searches are kept in the app's own Documents
+folder, and never leave the device.
 
 ## Install
 

@@ -179,63 +179,6 @@ static UIView *UGTabPlayer(id appView) {
 }
 %end
 
-static void UGRevealFavSearch(UITableViewController *list) {
-    if (!list.isViewLoaded) return;
-    UITableView *t = list.tableView;
-    CGFloat h = t.tableHeaderView.bounds.size.height;
-    if (t.isEditing || h <= 0) return;   // edit mode hides it on purpose
-    if (t.contentOffset.y > 0 && t.contentOffset.y <= h + 0.5)
-        t.contentOffset = CGPointMake(t.contentOffset.x, 0);
-}
-
-%hook COREFavoritesBands
-- (void)hideSearchField {}
-- (void)offsetTable {
-    %orig;
-    UGRevealFavSearch((UITableViewController *)self);
-}
-- (void)setSearchText:(id)text andScrollPos:(int)pos {
-    %orig;
-    UGRevealFavSearch((UITableViewController *)self);
-}
-- (void)viewDidAppear:(BOOL)animated {
-    %orig;
-    UGRevealFavSearch((UITableViewController *)self);
-}
-%end
-
-%hook COREFavoritesSongs
-- (void)hideSearchField {}
-- (void)offsetTable {
-    %orig;
-    UGRevealFavSearch((UITableViewController *)self);
-}
-- (void)setSearchText:(id)text andScrollPos:(int)pos {
-    %orig;
-    UGRevealFavSearch((UITableViewController *)self);
-}
-- (void)viewDidAppear:(BOOL)animated {
-    %orig;
-    UGRevealFavSearch((UITableViewController *)self);
-}
-%end
-
-%hook COREFavoritesPlayLists
-- (void)hideSearchField {}
-- (void)offsetTable {
-    %orig;
-    UGRevealFavSearch((UITableViewController *)self);
-}
-- (void)setSearchText:(id)text andScrollPos:(int)pos {
-    %orig;
-    UGRevealFavSearch((UITableViewController *)self);
-}
-- (void)viewDidAppear:(BOOL)animated {
-    %orig;
-    UGRevealFavSearch((UITableViewController *)self);
-}
-%end
-
 // On iPad every screen turns. The tool screens (metronome, tuners, chords
 // library) inherit UIKit's portrait-only default, and Tools and Extras allow
 // only portrait themselves, so once turned to portrait they could not turn
