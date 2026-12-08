@@ -461,6 +461,30 @@ static NSString *UGRunCommand(NSString *line) {
         return [NSString stringWithFormat:@"tabs=%lu packs=%lu searches=%lu", (unsigned long)tabs,
                                           (unsigned long)packs, (unsigned long)search];
     }
+    if ([cmd isEqualToString:@"stress"]) {
+        // stress [N]: N tab pages asked for at once, for the first tab in the
+        // Top 100 cache. The fetch queue takes them one at a time, so this
+        // checks that concurrent requests are serialised and all answered.
+        NSString *top = [NSString stringWithContentsOfFile:UGDocPath(@"ug-revival-top.xml")
+                                                  encoding:NSUTF8StringEncoding error:NULL];
+        NSRegularExpression *ids = [NSRegularExpression regularExpressionWithPattern:@"tab\\.php\\?id=(\\d+)"
+                                                                             options:0 error:NULL];
+        NSTextCheckingResult *hit = top ? [ids firstMatchInString:top options:0
+                                                           range:NSMakeRange(0, top.length)] : nil;
+        if (!hit) return @"no tab id: open the Top 100 first";
+        NSString *tid = [top substringWithRange:[hit rangeAtIndex:1]];
+        NSUInteger n = arg.length ? (NSUInteger)MAX(1, MIN(50, [arg integerValue])) : 5;
+        __block int32_t good = 0, bad = 0;
+        NSDate *start = [NSDate date];
+        dispatch_apply(n, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(size_t i) {
+            NSInteger st = 0;
+            NSString *page = UGRouteTab(@{ @"id": tid }, &st);
+            if (st == 200 && page.length) __sync_fetch_and_add(&good, 1);
+            else __sync_fetch_and_add(&bad, 1);
+        });
+        return [NSString stringWithFormat:@"%d ok, %d failed of %lu in %.0f ms (tab %@)", (int)good, (int)bad,
+                                          (unsigned long)n, -[start timeIntervalSinceNow] * 1000, tid];
+    }
     if ([cmd isEqualToString:@"readpos"]) {
         // Reading positions kept for tabs read on this device.
         return [NSString stringWithFormat:@"%lu tabs remembered",

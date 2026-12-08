@@ -102,7 +102,21 @@ make package FINALPACKAGE=1        # release .deb in tweak/packages/
 ```
 
 `make UGDEBUG=1` adds a test harness driven by `tweak/ugtest.sh`; release
-builds contain none of it. How the app talks to its old servers, and how each
+builds contain none of it.
+
+### Tests
+
+The tweak's own logic (the XML it builds, its escaping, chords, transpose,
+caches, and how requests are dropped and serialised) is checked on a Mac, with
+no device or app:
+
+```sh
+tools/tests/run.sh             # 102 checks, all passing
+```
+
+The tests are built from `tweak/src` as it is, so they cannot pass against
+code that has drifted. What needs the app, the rail and the network is checked
+on the device instead, by the debug build below. How the app talks to its old servers, and how each
 route is answered now, is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 ### Checking a build on the device

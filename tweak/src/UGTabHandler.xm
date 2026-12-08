@@ -29,6 +29,26 @@ static NSDictionary *UGFetchTabPage(NSString *tid, NSInteger *status) {
     return UGPageData(UGFetch(url, status));
 }
 
+// A tab's page, as the app parses it, from the parts the route reads: the
+// page's own fields, its body and chord shapes. Pure, so a test can build a
+// page from a fixture and check it.
+NSString *UGTabXMLFromPage(NSDictionary *tab, NSString *content, NSString *type,
+                           NSString *tuning, NSString *chords) {
+    if (![tab isKindOfClass:[NSDictionary class]]) return nil;
+    return [NSString stringWithFormat:
+        @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+         "<tab id=\"%1$@\" tab_id=\"%1$@\" name=\"%2$@\" artist=\"%3$@\" type=\"%4$@\" type_2=\"\" version=\"%5$@\" "
+         "only_vesion=\"0\" only_version=\"0\" onlyversion=\"0\" rating=\"%6$@\" votes=\"%7$@\" url=\"%8$@\" "
+         "username=\"%9$@\" userid=\"%10$@\" gp_url=\"\" midi_url=\"\" tuning=\"%11$@\" date=\"%12$@\">\n"
+         "  <content><![CDATA[%13$@]]></content>\n%14$@</tab>\n",
+        UGXMLAttr(tab[@"id"]), UGXMLAttr(tab[@"song_name"]), UGXMLAttr(tab[@"artist_name"]), type ?: @"tabs",
+        UGXMLAttr(tab[@"version"]), UGRating(tab[@"rating"]), UGXMLAttr(tab[@"votes"]),
+        UGXMLAttr([NSString stringWithFormat:kAppTabURL, UGStr(tab[@"id"])]),
+        UGXMLAttr(tab[@"username"]), UGXMLAttr(tab[@"user_id"]),
+        UGXMLAttr([tuning isKindOfClass:[NSString class]] ? tuning : @"E A D G B E"),
+        UGDate(tab[@"date"]), UGCDATASafe(UGTabBody(content ?: @"")), chords ?: @""];
+}
+
 NSString *UGRouteTab(NSDictionary *q, NSInteger *status) {
     // The Tab Pro demo and bulk favorite refresh aren't bridged yet.
     if (q[@"get_demo"] || q[@"ids[]"]) { *status = 503; return nil; }
@@ -77,18 +97,7 @@ NSString *UGRouteTab(NSDictionary *q, NSInteger *status) {
     NSString *chords = UGChordsXML(applicature);
     NSArray *vars = UGChordVariations(applicature);
     UGRememberTabChords(vars);
-    NSString *xml = [NSString stringWithFormat:
-        @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-         "<tab id=\"%1$@\" tab_id=\"%1$@\" name=\"%2$@\" artist=\"%3$@\" type=\"%4$@\" type_2=\"\" version=\"%5$@\" "
-         "only_vesion=\"0\" only_version=\"0\" onlyversion=\"0\" rating=\"%6$@\" votes=\"%7$@\" url=\"%8$@\" "
-         "username=\"%9$@\" userid=\"%10$@\" gp_url=\"\" midi_url=\"\" tuning=\"%11$@\" date=\"%12$@\">\n"
-         "  <content><![CDATA[%13$@]]></content>\n%14$@</tab>\n",
-        UGXMLAttr(tab[@"id"]), UGXMLAttr(tab[@"song_name"]), UGXMLAttr(tab[@"artist_name"]), type,
-        UGXMLAttr(tab[@"version"]), UGRating(tab[@"rating"]), UGXMLAttr(tab[@"votes"]),
-        UGXMLAttr([NSString stringWithFormat:kAppTabURL, UGStr(tab[@"id"])]),
-        UGXMLAttr(tab[@"username"]), UGXMLAttr(tab[@"user_id"]),
-        UGXMLAttr([tuning isKindOfClass:[NSString class]] ? tuning : @"E A D G B E"),
-        UGDate(tab[@"date"]), UGCDATASafe(UGTabBody(content)), chords];
+    NSString *xml = UGTabXMLFromPage(tab, content, type, tuning, chords);
 
     // Kept for the next visit, and for reading with no network.
     UGTabCacheWrite(tid, xml, vars, UGStr(tab[@"type"]));

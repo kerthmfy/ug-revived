@@ -21,3 +21,6 @@ ug-probe.jsonl
 
 # Test harness screenshots: can contain tab text
 tweak/shots/
+
+# Tests: built from the tweak's sources, never committed
+tools/tests/build/
