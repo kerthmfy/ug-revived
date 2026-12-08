@@ -66,7 +66,7 @@ needs the value, usually the next tab opened):
 | Keep screen awake while reading | on |
 | Recent searches | on |
 | Sort favorites by name | on |
-| Side navigation (iPad) | on |
+| Side navigation (iPad, a rail down the left instead of the bottom bar) | off |
 | List beside the tab (iPad, landscape) | on |
 
 Reading positions and recent searches are kept in the app's own Documents

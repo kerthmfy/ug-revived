@@ -31,7 +31,7 @@ CGFloat UGPadPanelWidthFor(CGFloat width) {
 CGFloat UGPadRail(void) {
     UITabBarController *tbc = UGTabBarController();
     if (!tbc || !tbc.isViewLoaded || !tbc.viewControllers.count) return 0;
-    if (!UGIsPad() || !UGPrefBool(@"iPadSidebar", YES)) return 0;
+    if (!UGIsPad() || !UGPrefBool(@"iPadSidebar", NO)) return 0;
     // The tab bar's view is the space the user sees, but long before it is
     // laid out its bounds are empty: the screen's own size answers then, so
     // the rail exists from the first layout pass.
