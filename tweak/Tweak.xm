@@ -439,6 +439,19 @@ static NSString *UGRunCommand(NSString *line) {
                 NSStringFromClass([vc class]),
                 vc.isViewLoaded ? vc.view.bounds.size.width : 0, vc.isViewLoaded ? vc.view.bounds.size.height : 0];
     }
+    if ([cmd isEqualToString:@"rail"]) {
+        // The tab bar's items as the rail reads them: title and artwork size.
+        UITabBarController *tbc = UGTabBarController();
+        if (!tbc) return @"no tab bar controller";
+        NSMutableArray *out = [NSMutableArray array];
+        NSArray *items = tbc.tabBar.items;
+        for (NSUInteger i = 0; i < items.count; i++) {
+            UITabBarItem *it = items[i];
+            [out addObject:[NSString stringWithFormat:@"%lu:%@|img=%@", (unsigned long)i,
+                it.title ?: @"-", it.image ? [NSString stringWithFormat:@"%.0fx%.0f", it.image.size.width, it.image.size.height] : @"none"]];
+        }
+        return [out componentsJoinedByString:@" ; "];
+    }
     if ([cmd isEqualToString:@"selfcheck"]) {
         // Everything the tweak decides on its own, checked in the app: the
         // answers are in the probe log, so the app's look isn't needed.

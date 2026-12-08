@@ -81,13 +81,21 @@ void UGPadShellSyncRail(void) {
     if (!rail) {
         rail = [[UIView alloc] initWithFrame:CGRectZero];
         rail.tag = kUGRailTag;
-        rail.backgroundColor = [UIColor colorWithWhite:0.10 alpha:1];
         rail.autoresizingMask = UIViewAutoresizingFlexibleHeight;
+        // iOS 6 bar look: a dark top-to-bottom gradient, drawn as the rail's
+        // own layer so it shows through the buttons.
+        CAGradientLayer *grad = [CAGradientLayer layer];
+        grad.colors = @[ (id)[UIColor colorWithWhite:0.20 alpha:1].CGColor,
+                         (id)[UIColor colorWithWhite:0.10 alpha:1].CGColor ];
+        grad.name = @"UGRailGradient";
+        [rail.layer insertSublayer:grad atIndex:0];
         [host addSubview:rail];
     }
     rail.hidden = NO;
     CGFloat h = host.bounds.size.height;
     rail.frame = CGRectMake(0, 0, w, h);
+    for (CALayer *l in rail.layer.sublayers)
+        if ([l.name isEqualToString:@"UGRailGradient"]) l.frame = rail.bounds;
     gUGShellBuilding = YES;
     for (UIView *v in [rail.subviews copy]) [v removeFromSuperview];
 
@@ -99,23 +107,53 @@ void UGPadShellSyncRail(void) {
         UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
         b.tag = kUGRailButtonTag + i;
         b.frame = CGRectMake(0, 8 + i * itemH, w, itemH);
-        b.backgroundColor = i == (NSUInteger)tbc.selectedIndex ? [UIColor colorWithWhite:0.26 alpha:1]
-                                                               : [UIColor clearColor];
-        // The bar's artwork is drawn for a light bar: the title reads better
-        // on the dark rail, and the image is used when there is no title.
+        BOOL selected = i == (NSUInteger)tbc.selectedIndex;
+        // The app's own selection look: its blue, with a light top edge like
+        // the iOS 6 selected bar item.
+        b.backgroundColor = selected ? [UIColor colorWithRed:0.18 green:0.42 blue:0.78 alpha:1]
+                                     : [UIColor clearColor];
+        if (selected) {
+            UIView *edge = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 1)];
+            edge.backgroundColor = [UIColor colorWithWhite:1 alpha:0.35];
+            edge.userInteractionEnabled = NO;
+            [b addSubview:edge];
+        }
+        b.adjustsImageWhenHighlighted = NO;
+        // The bar's artwork is the icon, drawn at its own proportion and
+        // centred over the title, which is always there so the rail reads
+        // without the icon. Insets keep the pair in the button's height.
+        if (item.image) {
+            [b setImage:item.image forState:UIControlStateNormal];
+            [b setImage:item.image forState:UIControlStateHighlighted];
+            CGFloat iconBox = MIN(30, itemH * 0.45);
+            CGFloat scale = iconBox / MAX(item.image.size.width, item.image.size.height);
+            CGFloat iw = item.image.size.width * scale, ih = item.image.size.height * scale;
+            CGFloat top = (itemH * 0.5 - iconBox) / 2 + (iconBox - ih) / 2 + 2;
+            b.imageEdgeInsets = UIEdgeInsetsMake(top, (w - iw) / 2, itemH - top - ih, (w - iw) / 2);
+        }
         NSString *title = item.title;
         if (title.length) {
             [b setTitle:title forState:UIControlStateNormal];
-            b.titleLabel.font = [UIFont systemFontOfSize:w < 80 ? 10 : 11];
-            b.titleLabel.numberOfLines = 2;
+            [b setTitle:title forState:UIControlStateHighlighted];
+            b.titleLabel.font = [UIFont boldSystemFontOfSize:w < 80 ? 10 : 11];
+            b.titleLabel.numberOfLines = 1;
+            b.titleLabel.adjustsFontSizeToFitWidth = YES;
+            b.titleLabel.minimumFontSize = 8;
             b.titleLabel.textAlignment = NSTextAlignmentCenter;
-            [b setTitleColor:[UIColor colorWithWhite:0.92 alpha:1] forState:UIControlStateNormal];
+            b.titleLabel.shadowColor = [UIColor colorWithWhite:0 alpha:0.6];
+            b.titleLabel.shadowOffset = CGSizeMake(0, -1);
+            [b setTitleColor:selected ? [UIColor whiteColor] : [UIColor colorWithWhite:0.78 alpha:1]
+                    forState:UIControlStateNormal];
             [b setTitleColor:[UIColor whiteColor] forState:UIControlStateHighlighted];
-        } else if (item.image) {
-            [b setImage:item.image forState:UIControlStateNormal];
+            b.titleEdgeInsets = UIEdgeInsetsMake(itemH * 0.55, -w * 0.5, 0, 0);
         }
+        b.showsTouchWhenHighlighted = NO;
         [b addTarget:[UGRailLink class] action:@selector(select:) forControlEvents:UIControlEventTouchUpInside];
         [rail addSubview:b];
+        // A thin dark line under each item, like the bar's separators.
+        UIView *sep = [[UIView alloc] initWithFrame:CGRectMake(6, 8 + (i + 1) * itemH - 1, w - 12, 1)];
+        sep.backgroundColor = [UIColor colorWithWhite:0 alpha:0.55];
+        [rail addSubview:sep];
     }
     gUGShellBuilding = NO;
     [host bringSubviewToFront:rail];
