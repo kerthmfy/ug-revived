@@ -244,8 +244,16 @@ static NSString *UGRunCommand(NSString *line) {
         NSArray *fields = UGVisibleViews([UITextField class]);
         UITextField *f = fields.count ? fields[0] : nil;   // firstObject is iOS 7+
         if (!f) return @"no text field";
+        // A keystroke goes through the field's delegate; setting text does
+        // not, so the app's own suggestion path is driven here as typing does.
+        NSString *old = f.text ?: @"";
         f.text = arg;
         [f sendActionsForControlEvents:UIControlEventEditingChanged];
+        id<UITextFieldDelegate> delegate = f.delegate;
+        if ([delegate respondsToSelector:@selector(textField:shouldChangeCharactersInRange:replacementString:)]) {
+            [delegate textField:f shouldChangeCharactersInRange:NSMakeRange(0, old.length) replacementString:arg];
+        }
+        [[NSNotificationCenter defaultCenter] postNotificationName:UITextFieldTextDidChangeNotification object:f];
         return @"ok";
     }
     if ([cmd isEqualToString:@"button"]) {
@@ -451,6 +459,63 @@ static NSString *UGRunCommand(NSString *line) {
                 it.title ?: @"-", it.image ? [NSString stringWithFormat:@"%.0fx%.0f", it.image.size.width, it.image.size.height] : @"none"]];
         }
         return [out componentsJoinedByString:@" ; "];
+    }
+    if ([cmd isEqualToString:@"methods"]) {
+        // methods CLASS: the class's own and instance method names.
+        Class cls = NSClassFromString(arg);
+        if (!cls) return @"no such class";
+        NSMutableArray *out = [NSMutableArray array];
+        unsigned int n = 0;
+        Method *list = class_copyMethodList(object_getClass(cls), &n);
+        for (unsigned int i = 0; i < n; i++)
+            [out addObject:[NSString stringWithFormat:@"+%s", sel_getName(method_getName(list[i]))]];
+        free(list);
+        list = class_copyMethodList(cls, &n);
+        for (unsigned int i = 0; i < n; i++)
+            [out addObject:[NSString stringWithFormat:@"-%s", sel_getName(method_getName(list[i]))]];
+        free(list);
+        return [out componentsJoinedByString:@" "];
+    }
+    if ([cmd isEqualToString:@"classes"]) {
+        // classes PART: the loaded class names that contain PART.
+        int count = objc_getClassList(NULL, 0);
+        if (count <= 0) return @"no classes";
+        Class *all = (Class *)malloc(sizeof(Class) * (NSUInteger)count);
+        if (!all) return @"no memory";
+        count = objc_getClassList(all, count);
+        NSMutableArray *out = [NSMutableArray array];
+        for (int i = 0; i < count; i++) {
+            const char *name = class_getName(all[i]);
+            if (name && strstr(name, arg.UTF8String)) [out addObject:[NSString stringWithUTF8String:name]];
+        }
+        free(all);
+        return [out componentsJoinedByString:@" "];
+    }
+    if ([cmd isEqualToString:@"hintson"]) {
+        // Test only: the app fades the list in after a real keystroke, which
+        // a scripted one does not always do. Shows it so a tap can be tested.
+        UIViewController *vc = UGVisibleScreen();
+        UIView *hints = vc ? MSHookIvar<UIView *>(vc, "hintsTable") : nil;
+        if (!hints) return @"no list";
+        hints.hidden = NO;
+        hints.alpha = 1;
+        return @"ok";
+    }
+    if ([cmd isEqualToString:@"hints"]) {
+        // The search field and the suggestions list, with their geometry.
+        UIViewController *vc = UGVisibleScreen();
+        if (!vc || !vc.isViewLoaded) return @"no screen";
+        UIView *root = vc.view;
+        UIView *hints = MSHookIvar<UIView *>(vc, "hintsTable");
+        UIView *form = MSHookIvar<UIView *>(vc, "search");
+        UITextField *tf = form ? MSHookIvar<UITextField *>(form, "searchTextField") : nil;
+        return [NSString stringWithFormat:@"screen=%@ root=%@ form=%@ tf=%@ hints=%@ hidden=%d alpha=%.2f content=%@ super=%@",
+                NSStringFromClass([vc class]), NSStringFromCGRect(root.bounds),
+                form ? NSStringFromCGRect(form.frame) : @"none",
+                tf ? NSStringFromCGRect([tf convertRect:tf.bounds toView:root]) : @"none",
+                hints ? NSStringFromCGRect(hints.frame) : @"none", hints.hidden, hints.alpha,
+                [hints isKindOfClass:[UITableView class]] ? NSStringFromCGSize(((UITableView *)hints).contentSize) : @"-",
+                hints ? NSStringFromClass([hints.superview class]) : @"-"];
     }
     if ([cmd isEqualToString:@"selfcheck"]) {
         // Everything the tweak decides on its own, checked in the app: the

@@ -513,8 +513,10 @@ static UITextField *UGFirstTextField(UIView *v) {
 // screen is covered by it too).
 UIViewController *UGVisibleScreen(void);
 
+// The suggestions, placed once the app has reloaded the list: when the list is
+// placed it may not have been reloaded yet and have no height of its own.
 static void UGPlaceHints(UIViewController *vc) {
-    if (!UGIsPad() || !vc.isViewLoaded) return;
+    if (!vc.isViewLoaded) return;
     UIView *root = vc.view;
     UIView *hints = MSHookIvar<UIView *>(vc, "hintsTable");
     UIView *form = MSHookIvar<UIView *>(vc, "search");
@@ -522,16 +524,25 @@ static void UGPlaceHints(UIViewController *vc) {
     if (!hints || !tf || hints.superview != root) return;
 
     CGRect tfr = [tf convertRect:tf.bounds toView:root];
-    BOOL portrait = UIInterfaceOrientationIsPortrait([UIApplication sharedApplication].statusBarOrientation);
-    CGFloat keyboard = portrait ? 264 : 352;
-    CGFloat y = CGRectGetMaxY(tfr) + 4;
-    CGFloat limit = root.bounds.size.height + 49 - keyboard - 4;
-    // As many suggestions as fit above the keyboard (the app sized the list for
-    // the little room above the field in landscape), starting from the first.
     UITableView *list = [hints isKindOfClass:[UITableView class]] ? (UITableView *)hints : nil;
-    CGFloat wanted = hints.frame.size.height > 0 ? MAX(hints.frame.size.height, list.contentSize.height) : 0;
-    CGFloat h = MAX(0, MIN(wanted, limit - y));
-    hints.frame = CGRectMake(tfr.origin.x, y, tfr.size.width, h);
+    // No height yet: the whole room is used, and the list shows what fits.
+    CGFloat wanted = MAX(hints.frame.size.height, list.contentSize.height);
+    CGFloat y = CGRectGetMaxY(tfr) + 4;
+    CGFloat room;
+    if (UGIsPad()) {
+        BOOL portrait = UIInterfaceOrientationIsPortrait([UIApplication sharedApplication].statusBarOrientation);
+        CGFloat keyboard = portrait ? 264 : 352;
+        // As many suggestions as fit above the keyboard (the app sized the list
+        // for the little room above the field in landscape), from the first.
+        room = root.bounds.size.height + 49 - keyboard - 4 - y;
+    } else {
+        // iPhone: the app starts the list at the top of the screen, where it
+        // covers the status bar and the field itself. It goes under the field,
+        // in the field's width, down to the bottom of the screen.
+        room = root.bounds.size.height - y;
+    }
+    CGFloat h = wanted > 0 ? MIN(wanted, room) : room;
+    hints.frame = CGRectMake(tfr.origin.x, y, tfr.size.width, MAX(0, h));
     list.contentOffset = CGPointZero;
     // The app scrolls the list to its end after a rotation, after this runs.
     __weak UITableView *weakList = list;
@@ -933,6 +944,7 @@ static void UGTightenPhoneHome(UIViewController *home) {
         MSHookIvar<UIView *>(self, "nowPlayingButton").hidden = YES;
         UGTightenPhoneHome(self);
         UGHomeExtras(self);
+        UGPlaceHints(self);
         return;
     }
     if (gArrangingHome) {
@@ -960,12 +972,12 @@ static void UGTightenPhoneHome(UIViewController *home) {
 - (void)updateNewsButton {
     %orig;
     if (UGIsPad() && !gArrangingHome) [self fixUIAfrerRotation:UIInterfaceOrientationLandscapeLeft];
-    else if (!UGIsPad()) { UGTightenPhoneHome(self); UGHomeExtras(self); }
+    else if (!UGIsPad()) { UGTightenPhoneHome(self); UGHomeExtras(self); UGPlaceHints(self); }
 }
 - (void)viewWillAppear:(BOOL)animated {
     %orig;
     if (UGIsPad()) [self fixUIAfrerRotation:UIInterfaceOrientationLandscapeLeft];
-    else { MSHookIvar<UIView *>(self, "nowPlayingButton").hidden = YES; UGTightenPhoneHome(self); UGHomeExtras(self); }
+    else { MSHookIvar<UIView *>(self, "nowPlayingButton").hidden = YES; UGTightenPhoneHome(self); UGHomeExtras(self); UGPlaceHints(self); }
 }
 %end
 
