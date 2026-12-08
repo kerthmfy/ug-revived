@@ -24,23 +24,14 @@ static CGRect UGAppFrame(UIView *root) {
 %hook UILayoutContainerView
 - (void)setFrame:(CGRect)frame {
     UIView *sup = ((UIView *)self).superview;
-    if ([sup isKindOfClass:NSClassFromString(@"UGTABSProApplicationView")]) {
-        // The rail takes its strip out of the app's width: every screen is
-        // laid out in what is left.
-        CGRect b = sup.bounds;
-        CGFloat rail = UGPadRail();
-        frame = CGRectMake(b.origin.x + rail, b.origin.y, b.size.width - rail, b.size.height);
-    }
+    if ([sup isKindOfClass:NSClassFromString(@"UGTABSProApplicationView")]) frame = sup.bounds;
     %orig(frame);
 }
 // During a rotation UIKit moves it with center + bounds instead of frame.
 - (void)setCenter:(CGPoint)center {
     UIView *sup = ((UIView *)self).superview;
-    if ([sup isKindOfClass:NSClassFromString(@"UGTABSProApplicationView")]) {
-        CGRect b = sup.bounds;
-        CGFloat rail = UGPadRail();
-        center = CGPointMake(b.origin.x + rail + (b.size.width - rail) / 2, CGRectGetMidY(b));
-    }
+    if ([sup isKindOfClass:NSClassFromString(@"UGTABSProApplicationView")])
+        center = CGPointMake(CGRectGetMidX(sup.bounds), CGRectGetMidY(sup.bounds));
     %orig(center);
 }
 %end
@@ -983,21 +974,6 @@ static void UGTightenPhoneHome(UIViewController *home) {
 @interface Tab : UIViewController
 @end
 
-// The chord drawer, when the app shows one: a sheet at the bottom of the
-// screen, as wide as the screen allows (the drawer is drawn for 320 pt), never
-// a narrow strip in a corner.
-static void UGShowChordsPanel(UIViewController *tab) {
-    if (!tab.isViewLoaded) return;
-    UIView *panel = MSHookIvar<UIView *>(tab, "chordsPanel");
-    if (!panel || !panel.superview) return;
-    CGRect b = tab.view.bounds, p = panel.frame;
-    if (p.size.height < 100 || p.size.height > b.size.height) return;
-    CGFloat w = MIN(b.size.width, 460);
-    panel.frame = CGRectMake(floor((b.size.width - w) / 2), b.size.height - p.size.height, w, p.size.height);
-    panel.hidden = NO;
-    [tab.view bringSubviewToFront:panel];
-}
-
 static void UGFitTab(UIViewController *tab) {
     if (!tab.isViewLoaded || !tab.view.superview) return;
     UIView *panel = MSHookIvar<UIView *>(tab, "chordsPanel");
@@ -1132,7 +1108,6 @@ void UGFitAfterRotation(void) {
 }
 - (void)showChordsPanel:(id)arg {
     %orig;
-    UGFitTab(self);                                // the drawer stays closed while reading
-    UGShowChordsPanel((UIViewController *)self);   // and opens as a sheet when asked
+    UGFitTab(self);   // the drawer stays closed while reading
 }
 %end

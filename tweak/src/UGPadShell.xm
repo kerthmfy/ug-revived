@@ -25,18 +25,23 @@ CGFloat UGPadPanelWidthFor(CGFloat width) {
     return MAX(300, MIN(460, round(width * 0.36)));
 }
 
-static UIView *UGShellAppView(void) {
-    for (UIView *v in [UIApplication sharedApplication].keyWindow.subviews)
-        if ([v isKindOfClass:NSClassFromString(@"UGTABSProApplicationView")]) return v;
-    return nil;
-}
-
+// The app turns its own screens inside the tab bar controller's view, so that
+// view's bounds are the space the user sees: the rail is a strip of it, and
+// it turns with the screens. Its width is the screen's width either way.
 CGFloat UGPadRail(void) {
-    UIView *app = UGShellAppView();
     UITabBarController *tbc = UGTabBarController();
-    if (!app || !tbc || !tbc.viewControllers.count) return 0;
+    if (!tbc || !tbc.isViewLoaded || !tbc.viewControllers.count) return 0;
     if (!UGIsPad() || !UGPrefBool(@"iPadSidebar", YES)) return 0;
-    return UGPadRailWidthFor(app.bounds.size.width);
+    // The tab bar's view is the space the user sees, but long before it is
+    // laid out its bounds are empty: the screen's own size answers then, so
+    // the rail exists from the first layout pass.
+    CGFloat width = tbc.view.bounds.size.width;
+    if (width < 1) {
+        CGSize screen = [UIScreen mainScreen].bounds.size;
+        width = UIInterfaceOrientationIsLandscape([UIApplication sharedApplication].statusBarOrientation)
+              ? MAX(screen.width, screen.height) : MIN(screen.width, screen.height);
+    }
+    return UGPadRailWidthFor(width);
 }
 
 // The rail's buttons are the tab bar's: same items, same selection, so a tap
@@ -62,15 +67,14 @@ CGFloat UGPadRail(void) {
 
 void UGPadShellSyncRail(void) {
     if (gUGShellBuilding) return;   // the adds below come from this rebuild
-    UIView *app = UGShellAppView();
     UITabBarController *tbc = UGTabBarController();
-    if (!app) return;
-    UIView *rail = [app viewWithTag:kUGRailTag];
+    UIView *host = tbc.isViewLoaded ? tbc.view : nil;
+    if (!host) return;
+    UIView *rail = [host viewWithTag:kUGRailTag];
     CGFloat w = UGPadRail();
-    if (w < 1 || !tbc) {
+    if (w < 1) {
         rail.hidden = YES;
         tbc.tabBar.hidden = NO;   // the app's own bar comes back
-        gUGShellBuilding = NO;
         return;
     }
     tbc.tabBar.hidden = YES;      // the rail is the navigation now
@@ -79,10 +83,10 @@ void UGPadShellSyncRail(void) {
         rail.tag = kUGRailTag;
         rail.backgroundColor = [UIColor colorWithWhite:0.10 alpha:1];
         rail.autoresizingMask = UIViewAutoresizingFlexibleHeight;
-        [app addSubview:rail];
+        [host addSubview:rail];
     }
     rail.hidden = NO;
-    CGFloat h = app.bounds.size.height;
+    CGFloat h = host.bounds.size.height;
     rail.frame = CGRectMake(0, 0, w, h);
     gUGShellBuilding = YES;
     for (UIView *v in [rail.subviews copy]) [v removeFromSuperview];
@@ -114,7 +118,7 @@ void UGPadShellSyncRail(void) {
         [rail addSubview:b];
     }
     gUGShellBuilding = NO;
-    [app bringSubviewToFront:rail];
+    [host bringSubviewToFront:rail];
 }
 
 // The screen a tab was opened from: the one under it in the same navigation
@@ -126,11 +130,10 @@ static UIViewController *UGSplitList(UIViewController *tab) {
     NSUInteger i = [stack indexOfObjectIdenticalTo:tab];
     if (i == NSNotFound || i == 0) return nil;
     UIViewController *prev = stack[i - 1];
-    if (![prev isKindOfClass:[UIViewController class]] || !prev.isViewLoaded) return nil;
-    if ([prev isKindOfClass:NSClassFromString(@"Tab")]) return nil;
-    for (UIView *v in prev.view.subviews)
-        if ([v isKindOfClass:[UITableView class]]) return prev;
-    return nil;
+    // Only a list: the search results, the Top 100, the favorites. A home
+    // screen or a tool screen is left full width.
+    if (![prev isKindOfClass:[UITableViewController class]] || !prev.isViewLoaded) return nil;
+    return prev;
 }
 
 void UGPadShellReleaseTab(UIViewController *tab) {
@@ -189,6 +192,35 @@ void UGPadShellRelayout(void) {
     if (!vc || !vc.isViewLoaded) return;
     if ([vc isKindOfClass:NSClassFromString(@"Tab")]) UGPadShellFitTab(vc);
 }
+
+// The tab bar's view is placed once the app is up: the rail is built then if
+// it was asked for before that view had a size to work with.
+%hook UILayoutContainerView
+- (void)setFrame:(CGRect)frame {
+    %orig;
+    UIView *rail = [((UIView *)self) viewWithTag:kUGRailTag];
+    if (!rail || rail.hidden) UGPadShellSyncRail();
+}
+%end
+
+// The tab bar controller's screens sit in one view of the tab bar's own view:
+// it gives the rail its strip, in the same turned space, so every screen lays
+// itself out in what is left. Nothing else about it changes.
+@interface UITransitionView : UIView
+@end
+
+%hook UITransitionView
+- (void)setFrame:(CGRect)frame {
+    UIView *host = ((UIView *)self).superview;
+    CGFloat rail = host ? UGPadRail() : 0;
+    if (rail >= 1 && frame.origin.x <= 0.5 && frame.size.width >= host.bounds.size.width - 0.5) {
+        // The tab bar is hidden while the rail is on: its strip goes to the
+        // screens too, so a tab is read the full height of the screen.
+        frame = CGRectMake(rail, 0, frame.size.width - rail, MAX(frame.size.height, host.bounds.size.height));
+    }
+    %orig(frame);
+}
+%end
 
 %hook UITabBarController
 // A tab changed (the app's own bar is hidden, but the app still switches

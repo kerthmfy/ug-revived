@@ -30,7 +30,9 @@ static NSInteger UGReadingSize(void) {
 NSString *UGReadingCSS(NSInteger size, BOOL dark, CGFloat maxWidth) {
     NSMutableString *css = [NSMutableString stringWithString:
         @"html{-webkit-text-size-adjust:none;}\n"
-         "body{margin:0 !important;padding:0 8px 40px !important;}\n"
+         // The app gives the page's body an inline width of 0 pt, which lets
+         // the text run wider than the screen: it fills the page instead.
+         "body{margin:0 !important;padding:0 8px 40px !important;width:auto !important;}\n"
          "pre{white-space:pre-wrap !important;word-wrap:break-word !important;}\n"];
     if (size >= 10) [css appendFormat:@"body,pre{font-size:%ldpx !important;}\npre{line-height:1.35 !important;}\n",
                                               (long)size];
@@ -130,22 +132,34 @@ static void UGStoreOffset(NSString *key, CGFloat y) {
     UGDataSave(positions, kUGReadingFile);
 }
 
-// The tab page as loaded, with its own reading position remembered.
+// The page the app is about to show. It is remembered here, keyed on the page
+// as the app made it (so the text size never changes which page a position
+// belongs to), and its reading position is looked up. A tab is loaded before
+// its screen is on the window, so this is all that is known at this point.
+static void UGReadingRemember(UIWebView *web, NSString *html) {
+    if (![html isKindOfClass:[NSString class]] || !html.length) return;
+    NSString *key = UGDataHash(html);
+    objc_setAssociatedObject(web, kUGReadingKey, key, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    CGFloat y = UGStoredOffset(key);
+    objc_setAssociatedObject(web, kUGReadingOffset, y > 0 ? @(y) : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+// The page the app is about to show, prepared for reading. The app shows a
+// tab with loadHTMLString: (a page it made itself) and sometimes loadData:,
+// so both go through here.
+static NSString *UGStyledTabString(UIWebView *web, NSString *html) {
+    if (![html isKindOfClass:[NSString class]] || !html.length) return html;
+    UGReadingRemember(web, html);
+    NSInteger size = UGReadingSize();
+    BOOL dark = UGPrefBool(@"DarkReading", NO);
+    if (!size && !dark) return html;
+    return UGReadingStyledHTML(html, size, dark, UGReadingWidth());
+}
+
 static NSData *UGStyledTabData(UIWebView *web, NSData *data) {
     NSString *html = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
     if (!html.length) return data;
-    // Keyed on the page as the app made it, so the text size never changes
-    // which page a position belongs to.
-    NSString *key = UGDataHash(html);
-    objc_setAssociatedObject(web, kUGReadingKey, key, OBJC_ASSOCIATION_COPY_NONATOMIC);
-
-    CGFloat y = UGStoredOffset(key);
-    objc_setAssociatedObject(web, kUGReadingOffset, y > 0 ? @(y) : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-
-    NSInteger size = UGReadingSize();
-    BOOL dark = UGPrefBool(@"DarkReading", NO);
-    if (!size && !dark) return data;
-    NSString *styled = UGReadingStyledHTML(html, size, dark, UGReadingWidth());
+    NSString *styled = UGStyledTabString(web, html);
     NSData *out = [styled dataUsingEncoding:NSUTF8StringEncoding];
     return out ?: data;
 }
@@ -185,6 +199,22 @@ static void UGReadingAwake(BOOL on) {
     [UIApplication sharedApplication].idleTimerDisabled = on;
 }
 
+// A tab is loaded before its screen is on the window: once it is, the page is
+// styled in place (the stylesheet is added to the document itself).
+static void UGReadingEventually(UIWebView *web) {
+    __weak UIWebView *weakWeb = web;
+    for (NSNumber *step in @[ @0.3, @0.9, @1.8 ]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(step.doubleValue * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            UIWebView *page = weakWeb;
+            if (!page || !UGTabController(page)) return;
+            UGApplyReadingScript(page);
+            UGRestoreReading(page);
+            if (UGPrefBool(@"KeepAwake", YES)) UGReadingAwake(YES);
+        });
+    }
+}
+
 static void UGTabReading(UIViewController *tab) {
     UIWebView *web = UGTabWebView(tab);
     if (!web) return;
@@ -195,6 +225,19 @@ static void UGTabReading(UIViewController *tab) {
 }
 
 %hook UIWebView
+- (void)loadHTMLString:(NSString *)html baseURL:(NSURL *)base {
+    UIWebView *web = self;
+    UIViewController *tab = UGTabController(web);
+    if (tab) UGSaveReading(web);                      // the page this one replaces
+    NSString *page = tab ? UGStyledTabString(web, html) : html;
+    if (!tab) UGReadingRemember(web, html);
+    %orig(page, base);
+    if (tab) {
+        UGRestoreReading(web);
+        if (UGPrefBool(@"KeepAwake", YES)) UGReadingAwake(YES);
+    }
+    UGReadingEventually(web);
+}
 - (void)loadData:(NSData *)data MIMEType:(NSString *)mime textEncodingName:(NSString *)enc baseURL:(NSURL *)base {
     UIWebView *web = self;
     UIViewController *tab = (!mime || [mime hasPrefix:@"text/html"]) ? UGTabController(web) : nil;
@@ -202,17 +245,25 @@ static void UGTabReading(UIViewController *tab) {
         UGSaveReading(web);                          // the page this one replaces
         data = UGStyledTabData(web, data);
         gUGTabReader = web;
+    } else if ((!mime || [mime hasPrefix:@"text/html"])) {
+        UGReadingRemember(web, [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]);
     }
     %orig(data, mime, enc, base);
     if (tab) {
         UGRestoreReading(web);
         if (UGPrefBool(@"KeepAwake", YES)) UGReadingAwake(YES);
     }
+    UGReadingEventually(web);
 }
 %end
 
 %hook Tab
 - (void)viewWillAppear:(BOOL)animated {
+    %orig;
+    UGTabReading((UIViewController *)self);
+}
+// The web view is in the screen once it has appeared: style the page then.
+- (void)viewDidAppear:(BOOL)animated {
     %orig;
     UGTabReading((UIViewController *)self);
 }

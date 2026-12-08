@@ -269,8 +269,10 @@ static NSString *UGRunCommand(NSString *line) {
     if ([cmd isEqualToString:@"tables"]) {
         NSMutableArray *out = [NSMutableArray array];
         for (UITableView *t in UGVisibleViews([UITableView class]))
-            [out addObject:[NSString stringWithFormat:@"%@ off=%.0f inset=%.0f size=%.0f hdr=%@ hdrHidden=%d alpha=%.1f superHidden=%d",
-                NSStringFromClass([t.delegate class]), t.contentOffset.y, t.contentInset.top, t.contentSize.height,
+            [out addObject:[NSString stringWithFormat:@"%@ s=%ld r=%ld off=%.0f inset=%.0f size=%.0f hdr=%@ hdrHidden=%d alpha=%.1f superHidden=%d",
+                NSStringFromClass([t.delegate class]), (long)[t numberOfSections],
+                [t numberOfSections] > 0 ? (long)[t numberOfRowsInSection:0] : 0,
+                t.contentOffset.y, t.contentInset.top, t.contentSize.height,
                 NSStringFromClass([t.tableHeaderView class]), t.tableHeaderView.hidden, t.tableHeaderView.alpha, t.superview.hidden]];
         return [out componentsJoinedByString:@" | "];
     }
@@ -351,12 +353,22 @@ static NSString *UGRunCommand(NSString *line) {
     }
     if ([cmd isEqualToString:@"row"]) {
         NSArray *parts = [arg componentsSeparatedByString:@" "];
-        NSArray *tables = UGVisibleViews([UITableView class]);
-        UITableView *t = tables.count ? tables[0] : nil;
+        // The longest list on screen: a filter menu or a dropdown is shorter
+        // than the rows it sits over.
+        UITableView *t = nil;
+        NSInteger most = -1;
+        for (UITableView *u in UGVisibleViews([UITableView class])) {
+            NSInteger rows = (NSInteger)[u numberOfRowsInSection:0];
+            if (rows > most) { most = rows; t = u; }
+        }
         if (!t) return @"no table";
         NSIndexPath *ip = [NSIndexPath indexPathForRow:[parts[0] integerValue]
                                              inSection:parts.count > 1 ? [parts[1] integerValue] : 0];
-        if (ip.section >= [t numberOfSections] || ip.row >= [t numberOfRowsInSection:ip.section]) return @"no such row";
+        // A table whose counts cannot be read (a custom data source that
+        // builds its rows itself) is still tapped.
+        NSInteger sections = (NSInteger)[t numberOfSections];
+        if (sections > 0 && (ip.section >= sections || ip.row >= (NSInteger)[t numberOfRowsInSection:ip.section]))
+            return @"no such row";
         [t selectRowAtIndexPath:ip animated:NO scrollPosition:UITableViewScrollPositionNone];
         if ([t.delegate respondsToSelector:@selector(tableView:didSelectRowAtIndexPath:)])
             [t.delegate tableView:t didSelectRowAtIndexPath:ip];
@@ -378,6 +390,39 @@ static NSString *UGRunCommand(NSString *line) {
         if ([arg hasPrefix:@"add "]) { UGRecentSearchesAdd([arg substringFromIndex:4]); return @"ok"; }
         if ([arg isEqualToString:@"clear"]) { UGDataSave(@{}, @"ug-searches.plist"); return @"ok"; }
         return [UGRecentSearches() componentsJoinedByString:@" | "];
+    }
+    if ([cmd isEqualToString:@"js"]) {
+        // js CODE: runs code in the tab's page and answers what it returns.
+        NSString *code = arg.length ? arg : [NSString stringWithContentsOfFile:UGDocPath(@"ug-js.txt")
+                                                                     encoding:NSUTF8StringEncoding error:NULL];
+        if (!code.length) return @"no code (argument or Documents/ug-js.txt)";
+        UIWebView *web = nil;
+        for (UIWebView *w in UGVisibleViews([UIWebView class])) { web = w; break; }
+        if (!web) return @"no web view";
+        NSString *out = [web stringByEvaluatingJavaScriptFromString:code];
+        return out.length ? out : @"(empty)";
+    }
+    if ([cmd isEqualToString:@"screen"]) {
+        // The geometry the iPad shell has to work with: the window, the app
+        // view and its container, and the rail, with their turns.
+        UIWindow *win = [UIApplication sharedApplication].keyWindow;
+        UIView *app = nil, *container = nil;
+        for (UIView *v in win.subviews)
+            if ([v isKindOfClass:NSClassFromString(@"UGTABSProApplicationView")]) app = v;
+        for (UIView *v in app.subviews)
+            if ([v isKindOfClass:NSClassFromString(@"UILayoutContainerView")]) container = v;
+        UIView *rail = [win viewWithTag:0x554C] ?: [app viewWithTag:0x554C];
+        return [NSString stringWithFormat:
+            @"win=%@ screen=%@ appFrame=%@ status=%ld device=%ld app=%@ t=%@ rail=%@ t=%@ container=%@ t=%@",
+            NSStringFromCGRect(win.frame), NSStringFromCGRect([UIScreen mainScreen].bounds),
+            NSStringFromCGRect([UIScreen mainScreen].applicationFrame),
+            (long)[UIApplication sharedApplication].statusBarOrientation,
+            (long)[UIDevice currentDevice].orientation,
+            NSStringFromCGRect(app.frame), NSStringFromCGAffineTransform(app.transform),
+            rail ? NSStringFromCGRect(rail.frame) : @"none",
+            rail ? NSStringFromCGAffineTransform(rail.transform) : @"-",
+            container ? NSStringFromCGRect(container.frame) : @"none",
+            container ? NSStringFromCGAffineTransform(container.transform) : @"-"];
     }
     if ([cmd isEqualToString:@"shell"]) {
         // The iPad shell as it stands: rail, tab bar, panel and the screen.

@@ -49,6 +49,10 @@ iPad layout. Nothing in the app needs editing: a small part of the tweak tells
 SpringBoard not to run it in the iPhone-sized window. Restart SpringBoard once
 after installing (Cydia offers it).
 
+Checked on an iPad 2 (iOS 6.1.3): the rail down the left with the app's own
+tab bar hidden, the Top 100 list beside a tab it opened, and the reading
+settings (size, dark, wrapped lines, the column) on a real tab.
+
 ## Settings
 
 Settings > UG Revived, on the device (a change applies the next time the app
@@ -136,8 +140,11 @@ open shots/home.png           # the screen it was on
 sizes, the reading column, recent searches, the hash) and answers how many
 passed. `shell` answers what the iPad shell is doing now (rail, tab bar, panel,
 screen size). `css`, `recent` and `readpos` answer the reading settings and
-what is stored. `tables`, `dump` and `shot` show the screen: table geometry,
-the view tree, and a screenshot. Every answer is a line in the probe log
+what is stored, and `cache` what is kept for offline. `tables`, `dump` and
+`shot` show the screen: table geometry, the view tree, and a screenshot;
+`screen` answers the window, the app view and the rail, with their turns.
+`stress N` asks for N tab pages at once, and `js` runs a script in the tab's
+page (from its argument, or `Documents/ug-js.txt`). Every answer is a line in the probe log
 (`<app>/Documents/ug-probe.jsonl`), with no tab text in it.
 
 ---
