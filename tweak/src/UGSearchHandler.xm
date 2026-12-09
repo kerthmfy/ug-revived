@@ -467,11 +467,15 @@ static NSArray *UGFetchSuggestions(NSString *query) {
     NSArray *all = [json isKindOfClass:[NSDictionary class]] ? json[@"suggestions"] : nil;
     if (![all isKindOfClass:[NSArray class]]) return @[];
 
-    NSString *lower = [query lowercaseString];
+    // UG's suggestions are keyed by the first 5 letters, so a longer query is
+    // matched by those, not by all of what was typed: "holy forever chris
+    // tomlin" offers what starts with "holy".
+    NSString *lower = [[key stringByReplacingOccurrencesOfString:@"_" withString:@" "]
+                       stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
     NSMutableArray *out = [NSMutableArray array];
     for (id s in all) {
         if (![s isKindOfClass:[NSString class]]) continue;
-        if (query.length > 5 && ![[s lowercaseString] hasPrefix:lower]) continue;
+        if (lower.length && ![[s lowercaseString] hasPrefix:lower]) continue;
         // The app splits its payload on [ ] , and " -- strip them from entries.
         NSString *clean = [[[[s stringByReplacingOccurrencesOfString:@"," withString:@" "]
             stringByReplacingOccurrencesOfString:@"\"" withString:@""]
