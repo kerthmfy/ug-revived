@@ -548,9 +548,23 @@ static void UGPlaceHints(UIViewController *vc) {
     h = MAX(0, h);
     hints.frame = CGRectMake(tfr.origin.x, top, tfr.size.width, h);
     list.contentOffset = CGPointZero;
-    // The app scrolls the list to its end after a rotation, after this runs.
+    // Once the app's own call has returned, the list is shown where it was
+    // just placed: the app leaves it faded out, and on iPhone it scrolls the
+    // list to its end after a rotation. Both are done here, not inside the
+    // app's call, where changing its views raised an exception.
     __weak UITableView *weakList = list;
-    dispatch_async(dispatch_get_main_queue(), ^{ weakList.contentOffset = CGPointZero; });
+    __weak UIView *weakRoot = root;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UITableView *l = weakList;
+        UIView *r = weakRoot;
+        if (!l || !r || l.superview != r) return;
+        if (l.contentSize.height > 0) {
+            l.hidden = NO;
+            l.alpha = 1;
+            [r bringSubviewToFront:l];   // the home's buttons are added after it
+        }
+        l.contentOffset = CGPointZero;
+    });
 
     NSMutableArray *arrows = [NSMutableArray array];
     for (UIView *v in root.subviews) {
