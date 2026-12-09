@@ -773,13 +773,8 @@ static void UGUncaughtException(NSException *e) {
                                            selector:@selector(main) userInfo:nil repeats:YES];
         });
 #endif
-        // Warm the Top 100 cache in the background so the screen opens fast.
-        dispatch_async(UGFetchQueue(), ^{
-            @autoreleasepool {
-                NSInteger st = 0;
-                (void)UGRouteTop(&st);
-            }
-        });
+        // Build Top 100 on demand: warming it here monopolizes UGFetchQueue
+        // and can hold up the first live search suggestions after launch.
         // Keep what is kept on the device small: expired pages go at launch
         // (they are read on the fetch queue, so this doesn't delay the app).
         dispatch_async(UGFetchQueue(), ^{
