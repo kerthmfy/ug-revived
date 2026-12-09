@@ -566,7 +566,7 @@ void UGClearSearchSoon(UIView *view) {
                     field = MSHookIvar<UITextField *>(form, "searchTextField");
             }
             if (!field || field.isFirstResponder) return;   // still being typed into
-            if (!UGPrefBool(@"ClearSearch", !UGIsPad()) || !field.text.length) return;
+            if (!UGPrefBool(@"ClearSearch", YES) || !field.text.length) return;
             UGSuggestCancel();   // the empty field must not ask for suggestions
             field.text = @"";
         });

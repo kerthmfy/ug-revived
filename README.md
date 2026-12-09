@@ -12,8 +12,9 @@ Not affiliated with Ultimate Guitar.
 
 ## What works
 
-- Search with live suggestions (under the field on an iPad, above it on an
-  iPhone, where the keyboard leaves no room below), artist pages, advanced search
+- Search with live suggestions (above the field on an iPhone, clear of the
+  keyboard; on an iPad the app places its own list), artist pages, advanced
+  search
 - Tabs and chords, with chord diagrams and transpose
 - Top 100, Random, Tab packs, What's new
 - Favorites, kept on the device

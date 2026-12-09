@@ -497,16 +497,69 @@ static NSString *UGRunCommand(NSString *line) {
             return [NSString stringWithFormat:@"\"%@\"", field.text ?: @""];
         return @"no text field";
     }
-    if ([cmd isEqualToString:@"hintsclear"]) {
-        // Test only: empties the suggestions through the app's own setter and
-        // reloads its table, so the back step can be tried with them empty.
+    if ([cmd isEqualToString:@"ivars"]) {
+        // ivars [CLASS]: the visible screen's instance variables and what they
+        // hold (the object's class), for finding the app's views.
         UIViewController *vc = UGVisibleScreen();
-        if (!vc || !class_getInstanceVariable([vc class], "hintsTable")) return @"no list";
-        UITableView *t = MSHookIvar<UITableView *>(vc, "hintsTable");
-        if (![vc respondsToSelector:@selector(setAllTipsArray:)]) return @"no setter";
-        ((void (*)(id, SEL, id))objc_msgSend)(vc, @selector(setAllTipsArray:), @[]);
-        [t reloadData];
-        return [NSString stringWithFormat:@"ok rows=%ld", (long)[t numberOfRowsInSection:0]];
+        if ([vc isKindOfClass:[UINavigationController class]]) vc = [(UINavigationController *)vc topViewController];
+        if (arg.length) {
+            Class want = NSClassFromString(arg);
+            for (UIViewController *c in vc.navigationController.viewControllers)
+                if ([c isKindOfClass:want]) { vc = c; break; }
+        }
+        if (!vc) return @"no screen";
+        NSMutableArray *out = [NSMutableArray arrayWithObject:NSStringFromClass([vc class])];
+        unsigned int count = 0;
+        for (Class c = [vc class]; c && c != [NSObject class]; c = class_getSuperclass(c)) {
+            Ivar *list = class_copyIvarList(c, &count);
+            for (unsigned int i = 0; i < count; i++) {
+                const char *name = ivar_getName(list[i]);
+                const char *type = ivar_getTypeEncoding(list[i]);
+                if (!name || !type || type[0] != '@') continue;
+                id v = nil;
+                @try { v = object_getIvar(vc, list[i]); } @catch (__unused id e) { v = nil; }
+                [out addObject:[NSString stringWithFormat:@"%s=%s", name,
+                                   v ? class_getName([v class]) : "-"]];
+            }
+            free(list);
+        }
+        return [out componentsJoinedByString:@" "];
+    }
+    if ([cmd isEqualToString:@"hintsclear"]) {
+        // Test only: empties the list of suggestions through the app's own
+        // setter, so backing out of a search can be tried with it empty.
+        SEL setter = NSSelectorFromString(@"setAllTipsArray:");
+        UIViewController *screen = UGVisibleScreen();
+        if ([screen isKindOfClass:[UINavigationController class]])
+            screen = [(UINavigationController *)screen topViewController];
+        NSMutableArray *tried = [NSMutableArray array];
+        NSMutableArray *holders = [NSMutableArray arrayWithObject:screen ?: [NSNull null]];
+        for (UIViewController *c in screen.navigationController.viewControllers) {
+            [holders addObject:c];
+            for (Class k = [c class]; k && k != [NSObject class]; k = class_getSuperclass(k)) {
+                Ivar iv = class_getInstanceVariable(k, "search");
+                if (!iv) continue;
+                id form = nil;
+                @try { form = object_getIvar(c, iv); } @catch (__unused id e) { form = nil; }
+                if (form) [holders addObject:form];
+            }
+        }
+        BOOL done = NO;
+        for (id holder in holders) {
+            if (holder == [NSNull null] || ![holder respondsToSelector:setter]) continue;
+            ((void (*)(id, SEL, id))objc_msgSend)(holder, setter, @[]);
+            [tried addObject:NSStringFromClass([holder class])];
+            done = YES;
+        }
+        for (UIViewController *c in screen.navigationController.viewControllers) {
+            for (Class k = [c class]; k && k != [NSObject class]; k = class_getSuperclass(k)) {
+                if (!class_getInstanceVariable(k, "hintsTable")) continue;
+                UITableView *t = MSHookIvar<UITableView *>(c, "hintsTable");
+                [t reloadData];
+            }
+        }
+        return done ? [NSString stringWithFormat:@"ok %@", [tried componentsJoinedByString:@","]]
+                    : @"no setter";
     }
     if ([cmd isEqualToString:@"hintson"]) {
         // Test only: the app fades the list in after a real keystroke, which

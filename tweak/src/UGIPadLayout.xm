@@ -491,9 +491,20 @@ static UITextField *UGFirstTextField(UIView *v) {
 }
 
 @interface Hints : UITableView
+- (NSArray *)tipsArray;
 @end
 
 %hook Hints
+// The app asks for a row after it has emptied its list while a search is
+// closed (when leaving its results, or on SEARCH): the row it no longer has
+// used to raise an exception and close the app. It gets a plain cell instead.
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    NSArray *tips = [self tipsArray];
+    BOOL has = [tips isKindOfClass:[NSArray class]] && indexPath.section == 0 &&
+               indexPath.row < (NSInteger)tips.count;
+    if (has) return %orig;
+    return [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+}
 - (void)setFrame:(CGRect)frame {
     UIView *root = ((UIView *)self).superview;
     UITextField *tf = (UGIsPad() && root) ? UGFirstTextField(root) : nil;
@@ -516,7 +527,10 @@ UIViewController *UGVisibleScreen(void);
 // The suggestions, placed once the app has reloaded the list: when the list is
 // placed it may not have been reloaded yet and have no height of its own.
 static void UGPlaceHints(UIViewController *vc) {
-    if (!vc.isViewLoaded) return;
+    // iPad: the app places the list itself. Placing it, or moving its arrows,
+    // made the app throw when a search was closed (checked on an iPad 2), so
+    // it is placed on iPhone only: above the field, clear of the keyboard.
+    if (UGIsPad() || !vc.isViewLoaded) return;
     UIView *root = vc.view;
     UIView *hints = MSHookIvar<UIView *>(vc, "hintsTable");
     UIView *form = MSHookIvar<UIView *>(vc, "search");
@@ -552,13 +566,16 @@ static void UGPlaceHints(UIViewController *vc) {
     // just placed: the app leaves it faded out, and on iPhone it scrolls the
     // list to its end after a rotation. Both are done here, not inside the
     // app's call, where changing its views raised an exception.
+    //
+    // Showing it is iPhone only: on iPad the app shows it itself, and doing it
+    // here made the app throw when a search was closed.
     __weak UITableView *weakList = list;
     __weak UIView *weakRoot = root;
     dispatch_async(dispatch_get_main_queue(), ^{
         UITableView *l = weakList;
         UIView *r = weakRoot;
         if (!l || !r || l.superview != r) return;
-        if (l.contentSize.height > 0) {
+        if (!UGIsPad() && l.contentSize.height > 0) {
             l.hidden = NO;
             l.alpha = 1;
             [r bringSubviewToFront:l];   // the home's buttons are added after it
