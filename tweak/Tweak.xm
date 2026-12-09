@@ -491,6 +491,12 @@ static NSString *UGRunCommand(NSString *line) {
         free(all);
         return [out componentsJoinedByString:@" "];
     }
+    if ([cmd isEqualToString:@"text"]) {
+        // text: the text in the first visible text field, the search bar.
+        for (UITextField *field in UGVisibleViews([UITextField class]))
+            return [NSString stringWithFormat:@"\"%@\"", field.text ?: @""];
+        return @"no text field";
+    }
     if ([cmd isEqualToString:@"hintson"]) {
         // Test only: the app fades the list in after a real keystroke, which
         // a scripted one does not always do. Shows it so a tap can be tested.

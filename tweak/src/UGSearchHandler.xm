@@ -523,3 +523,27 @@ static NSArray *UGFetchSuggestions(NSString *query) {
     });
 }
 %end
+
+%hook CORESearchForm
+// The text that was typed goes with the screen when it is closed: the app
+// keeps it in the field, so the next search would start with the last one.
+- (void)hideKeyboard {
+    %orig;
+    UITextField *field = MSHookIvar<UITextField *>(self, "searchTextField");
+    if (UGPrefBool(@"ClearSearch", YES) && field.text.length) field.text = @"";
+}
+- (void)textFieldDidEndEditing:(UITextField *)field {
+    %orig;
+    if (UGPrefBool(@"ClearSearch", YES) && field.text.length) field.text = @"";
+}
+%end
+
+%hook COREHomeView
+// Back on the home screen: the last search is not left in its field.
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    UIView *form = MSHookIvar<UIView *>(self, "search");
+    UITextField *field = form ? MSHookIvar<UITextField *>(form, "searchTextField") : nil;
+    if (UGPrefBool(@"ClearSearch", YES) && field.text.length) field.text = @"";
+}
+%end

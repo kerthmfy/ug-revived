@@ -72,6 +72,7 @@ needs the value, usually the next tab opened):
 | Remember reading position | on |
 | Keep screen awake while reading | on |
 | Recent searches | on |
+| Clear the last search (the field is empty the next time) | on |
 | Sort favorites by name | on |
 | Side navigation (iPad, a rail down the left instead of the bottom bar) | off |
 | List beside the tab (iPad, landscape) | on |
