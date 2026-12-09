@@ -13,3 +13,10 @@ NSArray *UGRecentMerged(NSArray *list, NSString *query, NSUInteger cap);
 NSArray *UGRecentMatching(NSArray *list, NSString *query, NSUInteger cap);
 NSArray *UGRecentSearches(void);
 void UGRecentSearchesAdd(NSString *query);
+
+// Clears a screen's search field once the search is closed: the screen's
+// view, or its search form.
+void UGClearSearchSoon(UIView *view);
+
+// Drops suggestion work for a query that is no longer wanted.
+void UGSuggestCancel(void);

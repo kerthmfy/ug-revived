@@ -348,6 +348,12 @@ static NSObject *UGSuggestLock(void) {
     dispatch_once(&once, ^{ lock = [NSObject new]; });
     return lock;
 }
+// Drops work for a query that is no longer wanted: a search that is closed
+// asks for suggestions for an empty field, which nothing should answer.
+void UGSuggestCancel(void) {
+    @synchronized (UGSuggestLock()) { gLatestSuggestQuery = nil; }
+}
+
 static BOOL UGIsLatestSuggest(NSString *q) {
     @synchronized (UGSuggestLock()) { return [gLatestSuggestQuery isEqualToString:q]; }
 }
@@ -524,26 +530,72 @@ static NSArray *UGFetchSuggestions(NSString *query) {
 }
 %end
 
+// The app's search form and home screen, declared here for the hooks below.
+@interface CORESearchForm : UIView
+@end
+
+@interface COREHomeView : UIViewController
+@end
+
+// The search field of a screen, given the screen's view or its search form:
+// on the home, or on the search screen. Cleared once the search is closed,
+// after the app's own call has returned (inside it, changing the field raised
+// an exception and closed the app).
+void UGClearSearchSoon(UIView *view) {
+    __weak UIView *weakView = view;
+    // When the home comes back, the app is still moving its screens: the
+    // field is cleared once that has settled.
+    NSArray *waits = @[ @0.2, @0.8 ];
+    [waits enumerateObjectsUsingBlock:^(NSNumber *wait, NSUInteger i, BOOL *stop) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait.doubleValue * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            UIView *v = weakView;
+            if (!v) return;
+            // Only an ivar the screen really has is read: on another screen it
+            // would be a pointer from nowhere.
+            UITextField *field = nil;
+            Class formClass = NSClassFromString(@"CORESearchForm");
+            if ([v isKindOfClass:formClass] && class_getInstanceVariable([v class], "searchTextField"))
+                field = MSHookIvar<UITextField *>(v, "searchTextField");
+            for (UIView *p = v; p && !field; p = p.superview) {
+                id owner = p.nextResponder;
+                if (![owner isKindOfClass:[UIViewController class]] ||
+                    !class_getInstanceVariable([owner class], "search")) continue;
+                UIView *form = MSHookIvar<UIView *>(owner, "search");
+                if (form && class_getInstanceVariable([form class], "searchTextField"))
+                    field = MSHookIvar<UITextField *>(form, "searchTextField");
+            }
+            if (!field || field.isFirstResponder) return;   // still being typed into
+            if (!UGPrefBool(@"ClearSearch", !UGIsPad()) || !field.text.length) return;
+            UGSuggestCancel();   // the empty field must not ask for suggestions
+            field.text = @"";
+        });
+    }];
+}
+
 %hook CORESearchForm
 // The text that was typed goes with the screen when it is closed: the app
 // keeps it in the field, so the next search would start with the last one.
 - (void)hideKeyboard {
     %orig;
-    UITextField *field = MSHookIvar<UITextField *>(self, "searchTextField");
-    if (UGPrefBool(@"ClearSearch", YES) && field.text.length) field.text = @"";
+    UGClearSearchSoon(self);
 }
 - (void)textFieldDidEndEditing:(UITextField *)field {
     %orig;
-    if (UGPrefBool(@"ClearSearch", YES) && field.text.length) field.text = @"";
+    UGClearSearchSoon(self);
 }
 %end
 
 %hook COREHomeView
-// Back on the home screen: the last search is not left in its field.
+// The last search is not left in the home screen's field. On iPad it is
+// cleared before the screen starts appearing: clearing it afterwards made the
+// app throw while it was moving its screens back.
+- (void)viewWillAppear:(BOOL)animated {
+    %orig;
+    if (UGIsPad()) UGClearSearchSoon(self.view);
+}
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
-    UIView *form = MSHookIvar<UIView *>(self, "search");
-    UITextField *field = form ? MSHookIvar<UITextField *>(form, "searchTextField") : nil;
-    if (UGPrefBool(@"ClearSearch", YES) && field.text.length) field.text = @"";
+    if (!UGIsPad()) UGClearSearchSoon(self.view);
 }
 %end

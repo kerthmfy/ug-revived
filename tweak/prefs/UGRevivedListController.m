@@ -112,7 +112,9 @@ static void UGSetSetting(NSString *key, id value) {
 
         [list addObject:[self groupWithFooter:@"Recent searches are offered before a word is typed."]];
         [list addObject:[self switchNamed:@"Recent searches" key:@"RecentSearches" on:YES]];
-        [list addObject:[self switchNamed:@"Clear the last search" key:@"ClearSearch" on:YES]];
+        // Cleared on iPhone; on iPad setting the field's text after a search
+        // made the app throw, so it is off there.
+        [list addObject:[self switchNamed:@"Clear the last search" key:@"ClearSearch" on:NO]];
         [list addObject:[self switchNamed:@"Sort favorites by name" key:@"FavoritesSort" on:YES]];
 
         _specifiers = list;
