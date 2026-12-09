@@ -527,22 +527,26 @@ static void UGPlaceHints(UIViewController *vc) {
     UITableView *list = [hints isKindOfClass:[UITableView class]] ? (UITableView *)hints : nil;
     // No height yet: the whole room is used, and the list shows what fits.
     CGFloat wanted = MAX(hints.frame.size.height, list.contentSize.height);
-    CGFloat y = CGRectGetMaxY(tfr) + 4;
-    CGFloat room;
+    CGFloat top, h;
     if (UGIsPad()) {
         BOOL portrait = UIInterfaceOrientationIsPortrait([UIApplication sharedApplication].statusBarOrientation);
         CGFloat keyboard = portrait ? 264 : 352;
         // As many suggestions as fit above the keyboard (the app sized the list
         // for the little room above the field in landscape), from the first.
-        room = root.bounds.size.height + 49 - keyboard - 4 - y;
+        CGFloat y = CGRectGetMaxY(tfr) + 4;
+        CGFloat room = root.bounds.size.height + 49 - keyboard - 4 - y;
+        h = wanted > 0 ? MIN(wanted, room) : room;
+        top = y;
     } else {
-        // iPhone: the app starts the list at the top of the screen, where it
-        // covers the status bar and the field itself. It goes under the field,
-        // in the field's width, down to the bottom of the screen.
-        room = root.bounds.size.height - y;
+        // iPhone: the keyboard leaves almost no room under the field, so the
+        // suggestions open upwards instead: from the top of the screen down to
+        // the field, clear of the keyboard and the field's own text.
+        CGFloat room = MAX(0, CGRectGetMinY(tfr) - 4);
+        h = wanted > 0 ? MIN(wanted, room) : room;
+        top = MAX(0, CGRectGetMinY(tfr) - 4 - h);
     }
-    CGFloat h = wanted > 0 ? MIN(wanted, room) : room;
-    hints.frame = CGRectMake(tfr.origin.x, y, tfr.size.width, MAX(0, h));
+    h = MAX(0, h);
+    hints.frame = CGRectMake(tfr.origin.x, top, tfr.size.width, h);
     list.contentOffset = CGPointZero;
     // The app scrolls the list to its end after a rotation, after this runs.
     __weak UITableView *weakList = list;
@@ -554,14 +558,14 @@ static void UGPlaceHints(UIViewController *vc) {
         CGSize sz = v.frame.size;
         if (sz.width == 12 && sz.height == 8) { [arrows addObject:v]; continue; }
         if ((sz.width == 320 || sz.width == 480) || (v.frame.origin.x == tfr.origin.x && sz.width == tfr.size.width))
-            v.frame = CGRectMake(tfr.origin.x, y + h, tfr.size.width, sz.height);   // shadow strip
+            v.frame = CGRectMake(tfr.origin.x, top + h, tfr.size.width, sz.height);   // shadow strip
     }
     [arrows sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
         return a.frame.origin.y <= b.frame.origin.y ? NSOrderedAscending : NSOrderedDescending;
     }];
     CGFloat ax = floor(CGRectGetMidX(tfr) - 6);
-    if (arrows.count > 0) [arrows[0] setFrame:CGRectMake(ax, y + 2, 12, 8)];
-    if (arrows.count > 1) [arrows[1] setFrame:CGRectMake(ax, y + h - 10, 12, 8)];
+    if (arrows.count > 0) [arrows[0] setFrame:CGRectMake(ax, top + 2, 12, 8)];
+    if (arrows.count > 1) [arrows[1] setFrame:CGRectMake(ax, top + h - 10, 12, 8)];
 }
 
 @interface COREAdvancedView : UIViewController
