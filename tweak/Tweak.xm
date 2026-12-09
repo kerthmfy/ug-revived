@@ -497,6 +497,17 @@ static NSString *UGRunCommand(NSString *line) {
             return [NSString stringWithFormat:@"\"%@\"", field.text ?: @""];
         return @"no text field";
     }
+    if ([cmd isEqualToString:@"hintsclear"]) {
+        // Test only: empties the suggestions through the app's own setter and
+        // reloads its table, so the back step can be tried with them empty.
+        UIViewController *vc = UGVisibleScreen();
+        if (!vc || !class_getInstanceVariable([vc class], "hintsTable")) return @"no list";
+        UITableView *t = MSHookIvar<UITableView *>(vc, "hintsTable");
+        if (![vc respondsToSelector:@selector(setAllTipsArray:)]) return @"no setter";
+        ((void (*)(id, SEL, id))objc_msgSend)(vc, @selector(setAllTipsArray:), @[]);
+        [t reloadData];
+        return [NSString stringWithFormat:@"ok rows=%ld", (long)[t numberOfRowsInSection:0]];
+    }
     if ([cmd isEqualToString:@"hintson"]) {
         // Test only: the app fades the list in after a real keystroke, which
         // a scripted one does not always do. Shows it so a tap can be tested.
@@ -649,9 +660,22 @@ static void UGPollCommands(void) {
 }
 #endif
 
+#if UG_DEBUG
+// Debug builds only: an uncaught Objective-C exception is written to the probe
+// log with its reason and call stack before the app aborts. iOS 6's SDK takes
+// a plain function here, not a block.
+static void UGUncaughtException(NSException *e) {
+    UGLog(@{ @"kind": @"exception", @"route": @"uncaught", @"name": e.name ?: @"",
+             @"reason": e.reason ?: @"", @"stack": [e.callStackSymbols componentsJoinedByString:@" | "] ?: @"" });
+}
+#endif
+
 %ctor {
     @autoreleasepool {
         [NSURLProtocol registerClass:[UGServeProtocol class]];
+#if UG_DEBUG
+        NSSetUncaughtExceptionHandler(&UGUncaughtException);
+#endif
         dispatch_async(dispatch_get_main_queue(), ^{ [UIApplication sharedApplication].applicationIconBadgeNumber = 0; });
         UGLog(@{ @"kind": @"boot",
                  @"bundle": [[NSBundle mainBundle] bundleIdentifier] ?: @"",
