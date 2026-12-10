@@ -490,11 +490,61 @@ static UITextField *UGFirstTextField(UIView *v) {
     return nil;
 }
 
+// iPad: the app puts the suggestions above the field, right under the status
+// bar, and two suggestions tall. They are placed under the field instead, over
+// the home's tiles, down to the 49 pt tab bar. Only a list the app has filled
+// is placed: an empty one is left where the app put it (and hidden). Every
+// move happens once the app's own call has returned: moving these views inside
+// it raised an exception on an iPad 2 when a search was closed.
+static void UGPlacePadHints(UIView *hints) {
+    UIView *root = hints.superview;
+    UITextField *tf = root ? UGFirstTextField(root) : nil;
+    UITableView *list = [hints isKindOfClass:[UITableView class]] ? (UITableView *)hints : nil;
+    if (!tf || !list) return;
+    CGFloat content = list.contentSize.height;
+    if (content <= 0) return;                     // nothing to show yet
+    CGRect tfr = [tf convertRect:tf.bounds toView:root];
+    CGFloat top = CGRectGetMaxY(tfr) + 4;
+    CGFloat room = MAX(0, root.bounds.size.height - 49 - 4 - top);   // to the tab bar
+    CGFloat h = MIN(content, room);
+    if (h <= 0) return;
+    hints.frame = CGRectMake(tfr.origin.x, top, tfr.size.width, h);
+    [root bringSubviewToFront:hints];             // the home's tiles come after it
+    list.contentOffset = CGPointZero;
+
+    // The little scroll arrows follow the list, and the shadow strip under it.
+    NSMutableArray *arrows = [NSMutableArray array];
+    for (UIView *v in root.subviews) {
+        if (![v isKindOfClass:[UIImageView class]]) continue;
+        CGSize sz = v.frame.size;
+        if (sz.width == 12 && sz.height == 8) { [arrows addObject:v]; continue; }
+        if (v.frame.origin.x == tfr.origin.x && sz.width == tfr.size.width)
+            v.frame = CGRectMake(tfr.origin.x, top + h, tfr.size.width, sz.height);
+    }
+    [arrows sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
+        return a.frame.origin.y <= b.frame.origin.y ? NSOrderedAscending : NSOrderedDescending;
+    }];
+    CGFloat ax = floor(CGRectGetMidX(tfr) - 6);
+    if (arrows.count > 0) [arrows[0] setFrame:CGRectMake(ax, top + 2, 12, 8)];
+    if (arrows.count > 1) [arrows[1] setFrame:CGRectMake(ax, top + h - 10, 12, 8)];
+}
+
 @interface Hints : UITableView
 - (NSArray *)tipsArray;
 @end
 
 %hook Hints
+// The app fills the list (and shows it) on every new set of suggestions: it
+// gets its place under the field once that has happened.
+- (void)reloadData {
+    %orig;
+    if (!UGIsPad()) return;
+    __weak UIView *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIView *hints = weakSelf;
+        if (hints.superview) UGPlacePadHints(hints);
+    });
+}
 // The app asks for a row after it has emptied its list while a search is
 // closed (when leaving its results, or on SEARCH): the row it no longer has
 // used to raise an exception and close the app. It gets a plain cell instead.
@@ -517,65 +567,54 @@ static UITextField *UGFirstTextField(UIView *v) {
 }
 %end
 
-// iPad search: suggestions go directly under the text field, over the big
-// SEARCH button (hidden while typing), never above it; the scroll arrows and
-// shadow strip follow. The height stops at the keyboard (iPad keyboards are
-// 264 pt tall in portrait, 352 in landscape; the 49 pt tab bar under the
-// screen is covered by it too).
+// iPhone search: the keyboard leaves almost no room under the field, so the
+// suggestions open upwards instead, from the top of the screen down to the
+// field. On iPad they go under the field: see UGPlacePadHints.
 UIViewController *UGVisibleScreen(void);
 
 // The suggestions, placed once the app has reloaded the list: when the list is
 // placed it may not have been reloaded yet and have no height of its own.
 static void UGPlaceHints(UIViewController *vc) {
-    // iPad: the app places the list itself. Placing it, or moving its arrows,
-    // made the app throw when a search was closed (checked on an iPad 2), so
-    // it is placed on iPhone only: above the field, clear of the keyboard.
-    if (UGIsPad() || !vc.isViewLoaded) return;
+    if (!vc.isViewLoaded) return;
     UIView *root = vc.view;
     UIView *hints = MSHookIvar<UIView *>(vc, "hintsTable");
     UIView *form = MSHookIvar<UIView *>(vc, "search");
     UITextField *tf = form ? MSHookIvar<UITextField *>(form, "searchTextField") : nil;
     if (!hints || !tf || hints.superview != root) return;
 
+    if (UGIsPad()) {
+        // iPad: under the field, once the app's own call has returned.
+        __weak UIView *weakPadHints = hints;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIView *h = weakPadHints;
+            if (h.superview) UGPlacePadHints(h);
+        });
+        return;
+    }
+
     CGRect tfr = [tf convertRect:tf.bounds toView:root];
     UITableView *list = [hints isKindOfClass:[UITableView class]] ? (UITableView *)hints : nil;
     // No height yet: the whole room is used, and the list shows what fits.
     CGFloat wanted = MAX(hints.frame.size.height, list.contentSize.height);
-    CGFloat top, h;
-    if (UGIsPad()) {
-        BOOL portrait = UIInterfaceOrientationIsPortrait([UIApplication sharedApplication].statusBarOrientation);
-        CGFloat keyboard = portrait ? 264 : 352;
-        // As many suggestions as fit above the keyboard (the app sized the list
-        // for the little room above the field in landscape), from the first.
-        CGFloat y = CGRectGetMaxY(tfr) + 4;
-        CGFloat room = root.bounds.size.height + 49 - keyboard - 4 - y;
-        h = wanted > 0 ? MIN(wanted, room) : room;
-        top = y;
-    } else {
-        // iPhone: the keyboard leaves almost no room under the field, so the
-        // suggestions open upwards instead: from the top of the screen down to
-        // the field, clear of the keyboard and the field's own text.
-        CGFloat room = MAX(0, CGRectGetMinY(tfr) - 4);
-        h = wanted > 0 ? MIN(wanted, room) : room;
-        top = MAX(0, CGRectGetMinY(tfr) - 4 - h);
-    }
-    h = MAX(0, h);
+    // The keyboard leaves almost no room under the field, so the suggestions
+    // open upwards instead: from the top of the screen down to the field,
+    // clear of the keyboard and the field's own text.
+    CGFloat room = MAX(0, CGRectGetMinY(tfr) - 4);
+    CGFloat h = MAX(0, wanted > 0 ? MIN(wanted, room) : room);
+    CGFloat top = MAX(0, CGRectGetMinY(tfr) - 4 - h);
     hints.frame = CGRectMake(tfr.origin.x, top, tfr.size.width, h);
     list.contentOffset = CGPointZero;
     // Once the app's own call has returned, the list is shown where it was
-    // just placed: the app leaves it faded out, and on iPhone it scrolls the
-    // list to its end after a rotation. Both are done here, not inside the
-    // app's call, where changing its views raised an exception.
-    //
-    // Showing it is iPhone only: on iPad the app shows it itself, and doing it
-    // here made the app throw when a search was closed.
+    // just placed: the app leaves it faded out, and it scrolls the list to its
+    // end after a rotation. Both are done here, not inside the app's call,
+    // where changing its views raised an exception.
     __weak UITableView *weakList = list;
     __weak UIView *weakRoot = root;
     dispatch_async(dispatch_get_main_queue(), ^{
         UITableView *l = weakList;
         UIView *r = weakRoot;
         if (!l || !r || l.superview != r) return;
-        if (!UGIsPad() && l.contentSize.height > 0) {
+        if (l.contentSize.height > 0) {
             l.hidden = NO;
             l.alpha = 1;
             [r bringSubviewToFront:l];   // the home's buttons are added after it
